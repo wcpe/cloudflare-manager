@@ -1,0 +1,16 @@
+{
+  "name": "@cloudflare-manager/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Go 后端：单二进制 Web 服务，内嵌前端产物",
+  "scripts": {
+    "start": "go run ./cmd/server",
+    "build": "go build -trimpath -ldflags \"-s -w\" -o ../../cloudflare-manager ./cmd/server",
+    "build:linux": "node scripts/build-linux.mjs",
+    "test": "go test ./...",
+    "test:verbose": "go test ./... -v",
+    "vet": "go vet ./...",
+    "fmt": "gofmt -w .",
+    "smoke": "bash scripts/smoke-web.sh ../../cloudflare-manager"
+  }
+}
