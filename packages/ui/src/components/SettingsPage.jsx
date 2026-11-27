@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/api'
 import { notifier } from '@/components/NotificationCenter'
+import { MailSettingsCard } from '@/components/MailSettingsCard'
 import { useAsyncData } from '@/lib/useAsyncData'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -64,6 +65,9 @@ export function SettingsPage({ onBack, onUnauthorized }) {
             <>
               <DatabaseCard data={settings.data} />
               <RateLimitCard rateLimit={settings.data.rateLimit} />
+              {/* 邮件通知配置独立拉取：它有自己的保存/测试流程，
+                  不必并入 /api/settings 的整体刷新 */}
+              <MailSettingsCard onUnauthorized={onUnauthorized} />
               <RuntimeCard data={settings.data} />
             </>
           ) : null}

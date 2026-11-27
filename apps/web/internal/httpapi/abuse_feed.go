@@ -384,8 +384,19 @@ func (s *Server) handleInspectNow(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 邮件通知：与后台巡检同一套判定。
+	//
+	// 必须在 applyWithBaseline 之前收集——它会更新差分状态。
+	// prevAbuse 是循环前读的库快照，不受本轮写入影响，
+	// 因此这里判断的仍然是「相对上一轮是否新出现」。
+	mailItems := collectMailWorthy(probes, prevAbuse)
+
 	// 走与后台巡检相同的告警判定，用户手点也能拿到新告警
 	hub.applyWithBaseline(probes, prevAbuse)
+
+	// 手工巡检同样发信：用户点「立即巡检」通常正是因为
+	// 怀疑出了问题，此时有新举报却没收到邮件会更令人困惑。
+	s.notifyByMail(mailItems)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"total":   len(list),

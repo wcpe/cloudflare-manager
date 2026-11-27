@@ -407,7 +407,21 @@ func (s *Server) inspectOnce(ctx context.Context) {
 			"起始下标", start, "账户", strings.Join(names, ","))
 	}
 
+	// 邮件通知：挑出本轮「新出现且值得通知」的举报。
+	//
+	// 必须在 applyWithBaseline 之前收集：它会更新内存里的差分状态，
+	// 之后再判断就拿不到「相对上一轮是新的」这个结论了。
+	//
+	// 首次巡检（库里没有任何该账户记录）时 collectMailWorthy 返回空，
+	// 因此不会把几个月的历史举报当成新发现发出去。
+	mailItems := collectMailWorthy(probes, prevAbuse)
+
 	s.alertHub().applyWithBaseline(probes, prevAbuse)
+
+	// 发信放在告警判定之后、且失败不影响巡检结果：
+	// 巡检的职责是发现变化，SMTP 故障不该让整轮检查被判失败。
+	// notifyByMail 内部会处理「未启用/配置不全/超日限/发送失败」四种情况。
+	s.notifyByMail(mailItems)
 }
 
 // persistAbuseSnapshot 把本轮举报写入快照表。

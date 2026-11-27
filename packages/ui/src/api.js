@@ -133,6 +133,25 @@ export const api = {
     return request('/api/inspect', { method: 'POST' })
   },
 
+  // 邮件通知配置。读取时不返回密码明文，只有 hasPassword 标记。
+  mailSettings() {
+    return request('/api/mail-settings')
+  },
+
+  // 保存邮件配置。password 省略或传空串表示「保持原密码不变」。
+  saveMailSettings(patch) {
+    return request('/api/mail-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+  },
+
+  // 用当前已保存的配置发一封测试邮件。
+  testMail() {
+    return request('/api/mail-settings/test', { method: 'POST' })
+  },
+
   accounts() {
     return request('/api/accounts')
   },

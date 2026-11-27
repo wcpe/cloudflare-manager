@@ -45,6 +45,12 @@ type Server struct {
 	// alertInit 保证 Alerts 只被惰性初始化一次，
 	// 避免并发首次访问时各建一个实例（见 alertHub）。
 	alertInit sync.Once
+
+	// mail 是邮件通知的运行状态（日限计数等）。
+	// 只放内存：日限是短期防刷屏保护，重启清零可接受。
+	// 用互斥锁保护，因为巡检协程与手工巡检都会写它。
+	mailMu sync.Mutex
+	mail   mailState
 }
 
 // alertHub 惰性返回告警中心，保证零值 Server 也能工作（测试里常见）。
@@ -126,6 +132,11 @@ func (s *Server) Handler() http.Handler {
 			// 设置页数据：数据库路径、限流状态、版本与数据规模。
 			// 这些信息不随账户变化，只在用户主动打开设置页时才需要。
 			authed.GET("/settings", s.ginAdapt(s.handleSettings))
+			// 邮件通知配置。读取时不返回密码明文，只给 hasPassword 标记。
+			authed.GET("/mail-settings", s.ginAdapt(s.handleGetMailSettings))
+			authed.PUT("/mail-settings", s.ginAdapt(s.handleSaveMailSettings))
+			// 用当前配置发一封测试邮件，便于调试授权码与端口。
+			authed.POST("/mail-settings/test", s.ginAdapt(s.handleTestMail))
 			authed.GET("/accounts", s.ginAdapt(s.handleAccounts))
 			// 侧边栏摘要：并行汇总每个账户的邮箱、域名、Tunnel、举报与时间戳。
 			// 会为每个账户打多次 Cloudflare API，前端必须配合缓存使用。

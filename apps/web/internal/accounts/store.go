@@ -181,8 +181,44 @@ CREATE INDEX IF NOT EXISTS idx_group_parent ON account_groups(parent_id);
 -- 存一份快照，重启后立即有数据可渲染，再后台刷新。
 --
 -- 关联键是 account_id（Cloudflare 分配，账户改名不变）。
--- account_summaries 的完整定义在下方「账户摘要快照」一节，
--- 这里不能重复定义：CREATE TABLE IF NOT EXISTS 会让先出现的那份生效。
+--
+-- 早期版本用 name 作主键，账户改名后快照就失联了；
+-- 改用 account_id 后改名不影响，name 只作为冗余展示字段保留。
+-- 老库由 ensureSummarySchema 负责迁移（重建表并搬数据）。
+CREATE TABLE IF NOT EXISTS account_summaries (
+    account_id      TEXT    PRIMARY KEY COLLATE NOCASE,
+    -- 冗余保留账户名：日志与界面直接读它，省得再回查 accounts 表
+    name            TEXT    NOT NULL DEFAULT '' COLLATE NOCASE,
+    -- 完整摘要的 JSON（与 accountSummaryView 同构）
+    payload         TEXT    NOT NULL,
+    -- 快照生成时间，前端据此显示「数据有多旧」
+    fetched_at      TEXT    NOT NULL,
+    -- 各数据源各自的成功/失败情况已在 payload 里，
+    -- 这一列只标记「这份快照是否完整可用」
+    ok              INTEGER NOT NULL DEFAULT 0
+);
+
+-- 账户摘要的历史记录（每次抓取追加一条）。
+--
+-- 与 account_summaries 的分工：
+--   account_summaries        只留最新一份，供侧边栏毫秒级渲染
+--   account_snapshot_history 追加保存每一次抓取，供「和历史比」
+--
+-- 分开存而不是给摘要表加列：最新快照是「读多写一」，
+-- 历史是「写多读少」，混在一起会让最高频的读取路径受历史规模影响。
+CREATE TABLE IF NOT EXISTS account_snapshot_history (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id   TEXT    NOT NULL DEFAULT '' COLLATE NOCASE,
+    account_name TEXT    NOT NULL DEFAULT '' COLLATE NOCASE,
+    payload      TEXT    NOT NULL,
+    fetched_at   TEXT    NOT NULL,
+    ok           INTEGER NOT NULL DEFAULT 0,
+    -- trigger 记录这次抓取是手工刷新还是后台巡检，
+    -- 便于回看历史时区分「用户主动查的」与「系统自己扫的」
+    trigger      TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_snapshot_history_account
+    ON account_snapshot_history(account_id, id DESC);
 
 -- 举报快照（每条举报一行）。
 --
@@ -209,39 +245,28 @@ CREATE TABLE IF NOT EXISTS abuse_snapshots (
     PRIMARY KEY (account_id, report_id)
 );
 CREATE INDEX IF NOT EXISTS idx_abuse_snapshots_seen ON abuse_snapshots(seen_at);
-CREATE INDEX IF NOT EXISTS idx_abuse_snapshots_account ON abuse_snapshots(account_id);
+CREATE INDEX IF NOT EXISTS idx_abuse_snapshots_account ON abuse_snapshots(account_name);
 
--- 快照历史。
+-- 邮件通知配置。单行表（id 恒为 1），不做多套配置：
+-- 这是单人自用工具，一个发信账号够了；多套配置会让「用哪个发」变成需要解释的问题。
 --
--- account_summaries 只保留「最新一份」，用于快速渲染侧边栏。
--- 本表追加保存每一次抓取，用来回答「和上次/昨天比变了吗」：
--- 域名增减、Tunnel 掉线、举报新增，都需要历史序列才能看出来。
---
--- 用自增 id 而非 (account_id, fetched_at) 做主键：
--- 同一秒内可能抓两次（手动刷新紧接着定时巡检），时间戳会撞车。
---
--- trigger 记录来源（manual / auto / initial），
--- 便于区分「用户主动要的」与「后台巡检顺手存的」。
-CREATE TABLE IF NOT EXISTS account_snapshot_history (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id   TEXT    NOT NULL DEFAULT '',
-    account_name TEXT    NOT NULL COLLATE NOCASE,
-    payload      TEXT    NOT NULL,
-    fetched_at   TEXT    NOT NULL,
-    ok           INTEGER NOT NULL DEFAULT 0,
-    trigger      TEXT    NOT NULL DEFAULT 'manual'
-);
-CREATE INDEX IF NOT EXISTS idx_snapshot_history_name_time
-    ON account_snapshot_history(account_id, id DESC);
-
--- 账户摘要快照（每账户最新一份），主键为 account_id。
--- account_name 作为冗余字段保留，便于直接渲染与排查。
-CREATE TABLE IF NOT EXISTS account_summaries (
-    account_id TEXT    PRIMARY KEY,
-    name       TEXT    NOT NULL DEFAULT '',
-    payload    TEXT    NOT NULL,
-    fetched_at TEXT    NOT NULL,
-    ok         INTEGER NOT NULL DEFAULT 0
+-- 密码明文存储，与 r2_credentials 的处理方式一致：
+-- 数据库文件权限已收紧为 0600，且服务只监听本机/内网。
+-- 若要支持加密，需要一个主密钥，而主密钥又得存在同一台机器上，
+-- 安全收益有限——这点在 README 中已说明。
+CREATE TABLE IF NOT EXISTS mail_settings (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled      INTEGER NOT NULL DEFAULT 0,
+    host         TEXT    NOT NULL DEFAULT '',
+    port         INTEGER NOT NULL DEFAULT 465,
+    username     TEXT    NOT NULL DEFAULT '',
+    password     TEXT    NOT NULL DEFAULT '',
+    -- from_addr 为空时回退到 username，多数邮件服务要求两者一致
+    from_addr    TEXT    NOT NULL DEFAULT '',
+    to_addrs     TEXT    NOT NULL DEFAULT '',
+    -- tls_mode: ssl（465 直连 TLS）/ starttls（587 升级）/ none（内网中继）
+    tls_mode     TEXT    NOT NULL DEFAULT 'ssl',
+    updated_at   TEXT    NOT NULL DEFAULT ''
 );
 `
 

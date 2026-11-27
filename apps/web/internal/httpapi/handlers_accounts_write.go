@@ -91,6 +91,10 @@ type Store interface {
 	SaveAbuseSnapshots(string, string, []accounts.AbuseSnapshot) error
 	LoadAbuseSnapshots() (map[string][]accounts.AbuseSnapshot, error)
 	LoadAbuseSnapshotsFlat() ([]accounts.AbuseSnapshot, error)
+
+	// 邮件通知配置。单行表，LoadMailSettings 在未配置时返回零值而非错误。
+	SaveMailSettings(accounts.MailSettings) error
+	LoadMailSettings() (accounts.MailSettings, error)
 }
 
 // handleCreateAccount 新增账户。
