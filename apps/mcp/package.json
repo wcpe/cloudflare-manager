@@ -1,0 +1,39 @@
+{
+  "name": "cloudflare-manager-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "多 Cloudflare 账户 stdio MCP 服务：一次配置，按账户名切换身份",
+  "keywords": [
+    "mcp",
+    "cloudflare",
+    "model-context-protocol",
+    "dns",
+    "tunnel"
+  ],
+  "license": "MIT",
+  "bin": {
+    "cloudflare-manager-mcp": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist/index.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs",
+    "start": "node src/index.js",
+    "start:dist": "node dist/index.js",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:dist": "node scripts/smoke-dist.mjs",
+    "verify": "node scripts/verify-accounts.mjs",
+    "verify:api": "node scripts/verify-api.mjs",
+    "test": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
