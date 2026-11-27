@@ -1,0 +1,6 @@
+# pnpm workspace 定义。
+# Go 服务无法用 pnpm 管理依赖，但仍作为 workspace 成员接入，
+# 以便统一用 pnpm --filter 调用它的构建与测试脚本。
+packages:
+  - 'apps/*'
+  - 'packages/*'

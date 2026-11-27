@@ -26,12 +26,17 @@ apps/web/internal/webui/dist/*
 !apps/web/internal/webui/dist/.gitkeep
 packages/ui/dist/
 
+# MCP 单文件打包产物与 npm 安装包：均由源码构建得到，不入库
+apps/mcp/dist/
+*.tgz
+
 # 编译出的二进制
-cfsrv
-cfsrv.exe
-cfsrv-linux-*
+cloudflare-manager
+cloudflare-manager.exe
+cloudflare-manager.exe~
+cloudflare-manager-linux-*
 *.exe
-!apps/mcp/cloudflare-mcp.cmd
+*~
 
 # Go 测试与覆盖率
 *.test
