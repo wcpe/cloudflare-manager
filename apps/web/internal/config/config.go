@@ -1,0 +1,130 @@
+// Package config 负责解析运行期配置，全部来自环境变量，便于部署时覆盖。
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Config 汇总服务运行所需的全部配置项。
+type Config struct {
+	// Addr 是 HTTP 监听地址。默认对所有网卡开放，便于部署到服务器；
+	// 仅本机使用时请设为 127.0.0.1:8787。
+	Addr string
+
+	// DataDir 是数据目录，存放数据库与用户文件。
+	// 默认取用户级应用数据目录（与 MCP 服务共享同一份账户数据），
+	// 便携部署时用 CF_DATA_DIR 指定。
+	DataDir string
+
+	// DBPath 是 SQLite 数据库文件路径。
+	DBPath string
+	// UsersFile 是登录用户文件路径。
+	UsersFile string
+
+	// LegacyAccountsFile 是旧版账户文件路径。
+	// 若该文件存在且数据库为空，启动时会自动导入一次。
+	LegacyAccountsFile string
+
+	// SessionDays 是会话有效期（天）。
+	SessionDays int
+	// TrustProxy 为真时信任 X-Forwarded-For，用于反向代理后获取真实客户端 IP。
+	TrustProxy bool
+	// ReadOnly 为真时拒绝一切写操作。
+	ReadOnly bool
+	// MCPToken 是 /mcp 端点的 Bearer 访问令牌。
+	// 为空时 MCP 端点只接受 Web 会话认证。
+	MCPToken string
+}
+
+// 默认值集中在此，便于阅读与测试覆盖。
+const (
+	defaultAddr        = "0.0.0.0:8787"
+	defaultSessionDays = 7
+	dbFileName         = "cloudflare.db"
+	usersFileName      = "users.json"
+	dataDirName        = "data"
+)
+
+// Load 从环境变量组装配置。缺失项使用默认值。
+func Load() Config {
+	cfg := Config{
+		Addr:        envOr("CF_WEB_ADDR", defaultAddr),
+		DataDir:     os.Getenv("CF_DATA_DIR"),
+		DBPath:      os.Getenv("CF_DB_PATH"),
+		UsersFile:   os.Getenv("CF_USERS_FILE"),
+		SessionDays: defaultSessionDays,
+		TrustProxy:  envBool("CF_TRUST_PROXY"),
+		ReadOnly:    envBool("CF_READONLY"),
+		MCPToken:    strings.TrimSpace(os.Getenv("CF_MCP_TOKEN")),
+	}
+
+	// 数据目录：显式指定优先，否则取二进制旁的 data/
+	if cfg.DataDir == "" {
+		cfg.DataDir = defaultDataDir()
+	}
+	if cfg.DBPath == "" {
+		cfg.DBPath = filepath.Join(cfg.DataDir, dbFileName)
+	}
+	if cfg.UsersFile == "" {
+		cfg.UsersFile = filepath.Join(cfg.DataDir, usersFileName)
+	}
+
+	// 旧的 accounts.json 位置，用于一次性迁移
+	cfg.LegacyAccountsFile = os.Getenv("CF_ACCOUNTS_FILE")
+	if cfg.LegacyAccountsFile == "" {
+		cfg.LegacyAccountsFile = defaultLegacyAccountsPath()
+	}
+
+	if raw := os.Getenv("CF_SESSION_DAYS"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 365 {
+			cfg.SessionDays = n
+		}
+	}
+
+	return cfg
+}
+
+// defaultDataDir 决定数据目录默认位置。
+//
+// 默认放在用户级应用数据目录（%LOCALAPPDATA%\cloudflare-manager\data），
+// 而不是二进制同级：MCP 服务是独立安装的 npm 包，找不到本二进制的所在目录，
+// 只有固定在用户级路径，两端才能默认读到同一份账户数据。
+//
+// 需要便携部署（整个目录拷到服务器）时用 CF_DATA_DIR 显式指定即可。
+func defaultDataDir() string {
+	if base := os.Getenv("LOCALAPPDATA"); base != "" {
+		return filepath.Join(base, "cloudflare-manager", dataDirName)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".local", "share", "cloudflare-manager", dataDirName)
+	}
+	// 最后兜底：当前工作目录下的 data/
+	return dataDirName
+}
+
+// defaultLegacyAccountsPath 返回旧版账户文件位置，仅用于一次性导入。
+// Windows 本地开发时曾放在 %LOCALAPPDATA%，其余情况在二进制旁。
+func defaultLegacyAccountsPath() string {
+	if base := os.Getenv("LOCALAPPDATA"); base != "" {
+		return filepath.Join(base, "cloudflare-manager", "accounts.json")
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(exe), "accounts.json")
+	}
+	return "accounts.json"
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envBool(key string) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	return v == "1" || v == "true" || v == "yes"
+}
