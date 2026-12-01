@@ -3,4 +3,7 @@
 # 以便统一用 pnpm --filter 调用它的构建与测试脚本。
 packages:
   - 'apps/*'
+  # MCP 的平台二进制包：每个只装一个预编译 Go 二进制，
+  # 由主包 cloudflare-manager-mcp 的 optionalDependencies 按平台引用。
+  - 'apps/mcp/platforms/*'
   - 'packages/*'

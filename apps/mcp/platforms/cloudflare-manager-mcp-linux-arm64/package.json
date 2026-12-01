@@ -1,0 +1,21 @@
+{
+  "name": "cloudflare-manager-mcp-linux-arm64",
+  "version": "0.1.0",
+  "description": "cloudflare-manager-mcp 的 Linux arm64 预编译二进制",
+  "license": "MIT",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

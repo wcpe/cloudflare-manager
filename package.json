@@ -13,22 +13,19 @@
     "build": "pnpm build:ui && pnpm --filter @cloudflare-manager/web build",
     "build:ui": "pnpm --filter @cloudflare-manager/ui build",
     "build:linux": "pnpm build:ui && pnpm --filter @cloudflare-manager/web build:linux",
-    "build:mcp": "pnpm --filter cloudflare-manager-mcp build",
+    "build:mcp": "pnpm --filter cloudflare-manager-mcp build:binaries",
     "pack:mcp": "pnpm --filter cloudflare-manager-mcp pack",
 
-    "lint": "eslint packages/ui/src apps/mcp/src apps/mcp/scripts",
+    "lint": "eslint packages/ui/src apps/mcp/bin apps/mcp/scripts",
     "lint:fix": "pnpm lint --fix",
-    "format": "prettier --write \"packages/ui/src/**/*.{js,jsx,ts,tsx,css}\" \"apps/mcp/**/*.mjs\" \"*.{json,md}\"",
-    "format:check": "prettier --check \"packages/ui/src/**/*.{js,jsx,ts,tsx,css}\" \"apps/mcp/**/*.mjs\" \"*.{json,md}\"",
+    "format": "prettier --write \"packages/ui/src/**/*.{js,jsx,ts,tsx,css}\" \"apps/mcp/**/*.{js,mjs}\" \"*.{json,md}\"",
+    "format:check": "prettier --check \"packages/ui/src/**/*.{js,jsx,ts,tsx,css}\" \"apps/mcp/**/*.{js,mjs}\" \"*.{json,md}\"",
 
     "test": "pnpm test:go && pnpm test:mcp && pnpm lint",
     "test:go": "pnpm --filter @cloudflare-manager/web test",
     "test:web": "pnpm --filter @cloudflare-manager/web smoke",
     "test:mcp": "pnpm --filter cloudflare-manager-mcp test",
-    "test:mcp:dist": "pnpm --filter cloudflare-manager-mcp smoke:dist",
 
-    "verify": "pnpm --filter cloudflare-manager-mcp verify",
-    "start:mcp": "pnpm --filter cloudflare-manager-mcp start",
     "start:web": "pnpm --filter @cloudflare-manager/web start"
   },
   "devDependencies": {

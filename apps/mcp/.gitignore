@@ -1,0 +1,6 @@
+# 平台包 bin/ 下是交叉编译产物，由 scripts/build-binaries.mjs 生成，
+# 任何时候都不入库——它们动辄二十兆，且能由源码完全重建。
+# 根 .gitignore 的 *.exe 与 cloudflare-manager 两条规则已经覆盖这里，
+# 这里再显式写一遍：本目录的规则改动不该依赖根文件的巧合匹配。
+platforms/*/bin/*
+!platforms/*/bin/.gitkeep

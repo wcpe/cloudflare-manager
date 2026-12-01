@@ -25,10 +25,32 @@ importers:
         version: 3.10.1
 
   apps/mcp:
-    devDependencies:
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
+    optionalDependencies:
+      cloudflare-manager-mcp-darwin-arm64:
+        specifier: workspace:*
+        version: link:platforms/cloudflare-manager-mcp-darwin-arm64
+      cloudflare-manager-mcp-darwin-x64:
+        specifier: workspace:*
+        version: link:platforms/cloudflare-manager-mcp-darwin-x64
+      cloudflare-manager-mcp-linux-arm64:
+        specifier: workspace:*
+        version: link:platforms/cloudflare-manager-mcp-linux-arm64
+      cloudflare-manager-mcp-linux-x64:
+        specifier: workspace:*
+        version: link:platforms/cloudflare-manager-mcp-linux-x64
+      cloudflare-manager-mcp-win32-x64:
+        specifier: workspace:*
+        version: link:platforms/cloudflare-manager-mcp-win32-x64
+
+  apps/mcp/platforms/cloudflare-manager-mcp-darwin-arm64: {}
+
+  apps/mcp/platforms/cloudflare-manager-mcp-darwin-x64: {}
+
+  apps/mcp/platforms/cloudflare-manager-mcp-linux-arm64: {}
+
+  apps/mcp/platforms/cloudflare-manager-mcp-linux-x64: {}
+
+  apps/mcp/platforms/cloudflare-manager-mcp-win32-x64: {}
 
   apps/web: {}
 

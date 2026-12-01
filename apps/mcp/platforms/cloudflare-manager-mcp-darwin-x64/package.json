@@ -1,0 +1,21 @@
+{
+  "name": "cloudflare-manager-mcp-darwin-x64",
+  "version": "0.1.0",
+  "description": "cloudflare-manager-mcp 的 macOS x64 预编译二进制",
+  "license": "MIT",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

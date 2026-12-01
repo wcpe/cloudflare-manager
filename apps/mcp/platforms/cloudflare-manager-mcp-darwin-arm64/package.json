@@ -1,0 +1,21 @@
+{
+  "name": "cloudflare-manager-mcp-darwin-arm64",
+  "version": "0.1.0",
+  "description": "cloudflare-manager-mcp 的 macOS arm64（Apple Silicon）预编译二进制",
+  "license": "MIT",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin"
+  ],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

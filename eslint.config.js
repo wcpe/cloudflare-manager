@@ -95,9 +95,9 @@ export default [
     },
   },
 
-  // MCP 服务的 Node 源码
+  // MCP 发行壳的 launcher 与脚本（Node 实现已退役，现在是 Go 二进制的分发壳）
   {
-    files: ['apps/mcp/src/**/*.js', 'apps/mcp/scripts/**/*.mjs'],
+    files: ['apps/mcp/bin/**/*.js', 'apps/mcp/scripts/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -112,11 +112,7 @@ export default [
         clearInterval: 'readonly',
         fetch: 'readonly',
         __dirname: 'readonly',
-        // Node 18+ 的 AbortSignal.timeout，用于给请求加超时
         AbortSignal: 'readonly',
-        // 由 scripts/build.mjs 在打包时用 define 注入；
-        // 源码模式下由 typeof 守卫，声明为 readonly 避免 no-undef 误报
-        __VERSION__: 'readonly',
       },
     },
     rules: {

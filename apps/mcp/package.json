@@ -2,38 +2,37 @@
   "name": "cloudflare-manager-mcp",
   "version": "0.1.0",
   "type": "module",
-  "description": "多 Cloudflare 账户 stdio MCP 服务：一次配置，按账户名切换身份",
+  "description": "多 Cloudflare 账户 MCP 服务与 CLI：一次配置，按账户名切换身份（Go 二进制的 npm 分发壳）",
   "keywords": [
     "mcp",
     "cloudflare",
     "model-context-protocol",
     "dns",
-    "tunnel"
+    "tunnel",
+    "cli"
   ],
   "license": "MIT",
   "bin": {
-    "cloudflare-manager-mcp": "dist/index.js"
+    "cloudflare-manager-mcp": "bin/cloudflare-manager-mcp.js",
+    "cfm": "bin/cloudflare-manager-mcp.js"
   },
-  "main": "dist/index.js",
   "files": [
-    "dist/index.js",
+    "bin/cloudflare-manager-mcp.js",
     "README.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=18"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "prepack": "node scripts/build.mjs",
-    "start": "node src/index.js",
-    "start:dist": "node dist/index.js",
+    "build:binaries": "node scripts/build-binaries.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "smoke:dist": "node scripts/smoke-dist.mjs",
-    "verify": "node scripts/verify-accounts.mjs",
-    "verify:api": "node scripts/verify-api.mjs",
     "test": "node scripts/smoke.mjs"
   },
-  "devDependencies": {
-    "esbuild": "^0.28.2"
+  "optionalDependencies": {
+    "cloudflare-manager-mcp-darwin-arm64": "workspace:*",
+    "cloudflare-manager-mcp-darwin-x64": "workspace:*",
+    "cloudflare-manager-mcp-linux-arm64": "workspace:*",
+    "cloudflare-manager-mcp-linux-x64": "workspace:*",
+    "cloudflare-manager-mcp-win32-x64": "workspace:*"
   }
 }
