@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/wcpe/cloudflare-manager/internal/accounts"
 	"github.com/wcpe/cloudflare-manager/internal/cfapi"
@@ -155,8 +156,10 @@ func TestToolsList(t *testing.T) {
 	result := resp.Result.(map[string]any)
 	tools := result["tools"].([]toolDefinition)
 
-	if len(tools) != 7 {
-		t.Fatalf("应有 7 个工具，实际 %d", len(tools))
+	// 8 个直连 Cloudflare API 的工具（含唯一的写工具 cf_dns_write）
+	// + 3 个只读管理器本地快照的工具 + 本地账户搜索
+	if len(tools) != 12 {
+		t.Fatalf("应有 12 个工具，实际 %d", len(tools))
 	}
 	names := make(map[string]bool)
 	for _, tl := range tools {
@@ -165,10 +168,33 @@ func TestToolsList(t *testing.T) {
 			t.Errorf("工具 %s 缺少 inputSchema", tl.Name)
 		}
 	}
-	for _, want := range []string{"cf_accounts", "cf_request", "cf_tunnels", "cf_tunnel_config", "cf_dns_list", "cf_abuse_reports", "cf_search"} {
+	for _, want := range []string{
+		"cf_accounts", "cf_request", "cf_tunnels", "cf_tunnel_config",
+		"cf_dns_list", "cf_dns_write", "cf_abuse_reports", "cf_search",
+		"cf_mgr_snapshot_summary", "cf_mgr_alerts", "cf_mgr_abuse_timeline",
+		"cf_find_account",
+	} {
 		if !names[want] {
 			t.Errorf("缺少工具 %s", want)
 		}
+	}
+}
+
+// 快照类工具的描述必须声明数据来源，否则模型会把旧快照当成实时状态。
+func TestMgrToolsDeclareLocalSource(t *testing.T) {
+	s, _ := newTestServer(t)
+	for _, tl := range s.mgrTools() {
+		if !strings.Contains(tl.Description, "管理器本地快照") || !strings.Contains(tl.Description, "非实时") {
+			t.Errorf("工具 %s 的描述应注明「数据来源：管理器本地快照，非实时 API」：%s", tl.Name, tl.Description)
+		}
+	}
+}
+
+// cf_find_account 同样是本地快照工具，必须保持同一份来源声明
+func TestFindAccountDeclaresLocalSource(t *testing.T) {
+	tl := findAccountTool()
+	if !strings.Contains(tl.Description, "管理器本地快照") || !strings.Contains(tl.Description, "非实时") {
+		t.Errorf("cf_find_account 描述应注明数据来源：%s", tl.Description)
 	}
 }
 
@@ -504,6 +530,58 @@ func TestTruncate(t *testing.T) {
 	short := "abc"
 	if truncate(short, 10) != short {
 		t.Error("未超长不应改动")
+	}
+}
+
+// 截断必须按 rune 边界，不能把多字节字符切成半个。
+//
+// 工具输出里有大量中文（3 字节 / 字），按字节切片会产生非法 UTF-8，
+// 客户端渲染出乱码，且这种问题在 ASCII 用例下完全测不出来。
+func TestTruncateMultiByte(t *testing.T) {
+	// 20 个汉字，每个 3 字节，共 60 字节
+	cn := strings.Repeat("中", 20)
+
+	// 截到 5 个字符：结果必须恰好是 5 个「中」，而不是 15 字节的残片
+	got := truncate(cn, 5)
+	head := strings.Split(got, "\n\n---")[0]
+	if head != strings.Repeat("中", 5) {
+		t.Errorf("应截出 5 个完整汉字，实际 %q（%d 字节）", head, len(head))
+	}
+	if utf8.RuneCountInString(head) != 5 {
+		t.Errorf("截断后应为 5 个 rune，实际 %d", utf8.RuneCountInString(head))
+	}
+	if !utf8.ValidString(got) {
+		t.Errorf("截断结果必须是合法 UTF-8：%q", got)
+	}
+
+	// 混合 ASCII 与中文：同样只能落在 rune 边界
+	mixed := "abc中文def中文"
+	got2 := truncate(mixed, 5)
+	head2 := strings.Split(got2, "\n\n---")[0]
+	if head2 != "abc中文" {
+		t.Errorf("混合文本应截出 abc中文，实际 %q", head2)
+	}
+	if !utf8.ValidString(got2) {
+		t.Errorf("混合文本截断结果必须是合法 UTF-8：%q", got2)
+	}
+
+	// 边界：正好等于上限时不截断
+	if truncate(cn, 20) != cn {
+		t.Error("字符数恰好等于上限时不应截断")
+	}
+	// 边界：超一个字符时截断
+	if !strings.Contains(truncate(cn, 19), "已截断") {
+		t.Error("超出一个字符就应截断")
+	}
+}
+
+// 截断提示里的数字应是被丢弃的字符数，而不是字节数
+func TestTruncateReportsRuneCount(t *testing.T) {
+	cn := strings.Repeat("字", 10) // 30 字节 / 10 rune
+	got := truncate(cn, 4)
+	// 丢弃 6 个字符
+	if !strings.Contains(got, "已截断 6 个字符") {
+		t.Errorf("应报告丢弃 6 个字符（而非字节），实际：%s", got)
 	}
 }
 

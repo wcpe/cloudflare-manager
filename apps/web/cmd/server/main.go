@@ -1,178 +1,115 @@
-// 服务入口：加载配置、初始化依赖、启动 HTTP 服务并支持优雅关闭。
+// 单二进制入口，按子命令分发三种运行模式：
+//
+//	cloudflare-manager [serve]      HTTP 服务（Web 面板 + /mcp 端点），默认行为
+//	cloudflare-manager mcp          MCP stdio 服务，供本地客户端当子进程使用
+//	cloudflare-manager accounts     列出账户
+//	cloudflare-manager tunnels …    列出 Tunnel
+//	cloudflare-manager abuse …      列出滥用举报
+//	cloudflare-manager version      打印版本
+//	cloudflare-manager help         用法说明
+//
+// 不引入 CLI 框架：子命令只有几个，手写 os.Args 分发更简单，
+// 也避免为了一点参数解析把依赖树撑大（本项目的构建目标是零 CGO、少依赖）。
+//
+// 输出约定（很重要，stdio 模式靠它才能工作）：
+//   - 日志一律走 stderr（slog 默认即如此）；
+//   - CLI 的数据输出走 stdout，既能被管道消费，也不会污染 MCP 协议流。
 package main
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"log/slog"
-	"net/http"
+	"io"
 	"os"
-	"os/signal"
-	"syscall"
-	"time"
-
-	"github.com/wcpe/cloudflare-manager/internal/accounts"
-	"github.com/wcpe/cloudflare-manager/internal/auth"
-	"github.com/wcpe/cloudflare-manager/internal/cfapi"
-	"github.com/wcpe/cloudflare-manager/internal/config"
-	"github.com/wcpe/cloudflare-manager/internal/httpapi"
-	"github.com/wcpe/cloudflare-manager/internal/mcp"
-	"github.com/wcpe/cloudflare-manager/internal/webui"
 )
 
 // version 可在构建时通过 -ldflags 注入。
 var version = "dev"
 
 func main() {
-	if err := run(); err != nil {
-		slog.Error("服务启动失败", "错误", err)
-		os.Exit(1)
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// run 是 main 的可测版本：返回退出码而不是直接 os.Exit，
+// 并把三个标准流显式传入，让 stdio 模式与 CLI 输出都能在测试里断言。
+//
+// 参数用 io.Reader / io.Writer 而不是 *os.File：
+// 测试因此可以直接传 strings.Reader / bytes.Buffer，
+// 不必再为每次断言落盘临时文件。
+//
+// 退出码约定：0 成功 / 1 运行期失败 / 2 用法错误。
+// 区分用法错误（2）与运行失败（1）是 Unix 惯例，
+// 脚本因此能判断「是我调错了」还是「环境有问题」。
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	// 日志默认输出锁定到 stderr。
+	//
+	// 必须放在任何可能写日志的操作之前：MCP stdio 模式下 stdout 是协议通道，
+	// 混进一行日志就会让客户端解析失败。slog 默认本就写 stderr，
+	// 这里显式设置是为了防止后续有人在别处改了默认 handler。
+	lockLogToStderr(stderr)
+
+	command := ""
+	if len(args) > 0 {
+		command = args[0]
+	}
+	// args[1:] 在 len(args)==0 时会越界 panic，因此显式保持 nil。
+	var rest []string
+	if len(args) > 1 {
+		rest = args[1:]
+	}
+
+	// 拒绝多余参数。
+	//
+	// 静默忽略会让人误以为参数生效了——`serve --port 9000` 若按默认端口
+	// 启动，排查起来非常费解。因此除明确接受位置参数的 tunnels/abuse 外，
+	// 一律按用法错误处理，与那两个子命令的既有行为保持一致。
+	if len(rest) > 0 && !acceptsPositionalArgs(command) {
+		printfErr(stderr, "命令 %s 不接受额外参数：%v\n\n", displayCommand(command), rest)
+		printUsage(stderr)
+		return 2
+	}
+
+	switch command {
+	case "", "serve":
+		return runServe(stderr)
+	case "mcp", "stdio":
+		return runMCP(stdin, stdout, stderr)
+	case "accounts":
+		return runAccounts(stdout, stderr)
+	case "tunnels":
+		return runTunnels(rest, stdout, stderr)
+	case "abuse":
+		return runAbuse(rest, stdout, stderr)
+	case "version", "--version", "-v":
+		printVersion(stdout)
+		return 0
+	case "help", "--help", "-h":
+		printUsage(stdout)
+		return 0
+	default:
+		// 未知命令按用法错误处理：直接跑 serve 会让人以为命令生效了，
+		// 而实际上启动了一个监听端口的服务，排查起来非常费解。
+		printfErr(stderr, "未知命令：%s\n\n", command)
+		printUsage(stderr)
+		return 2
 	}
 }
 
-func run() error {
-	cfg := config.Load()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	slog.SetDefault(logger)
-
-	// 账户存储改用 SQLite，数据文件在 data/ 目录下。
-	// 相比纯文本文件，它支持上百个账户、并发访问与事务回滚。
-	store, err := accounts.Open(cfg.DBPath)
-	if err != nil {
-		return fmt.Errorf("打开账户数据库失败：%w", err)
+// acceptsPositionalArgs 判断该子命令是否接受位置参数。
+//
+// 目前只有 tunnels / abuse 接受（可选的 account）。
+// 空命令等价于 serve，同样不接受额外参数。
+func acceptsPositionalArgs(command string) bool {
+	switch command {
+	case "tunnels", "abuse":
+		return true
+	default:
+		return false
 	}
-	defer func() { _ = store.Close() }()
-
-	logger.Info("账户数据库已就绪", "路径", cfg.DBPath)
-
-	// 旧版 accounts.json 存在且数据库为空时，自动导入一次
-	if migrated, mErr := accounts.MigrateFromFile(store, cfg.LegacyAccountsFile); mErr != nil {
-		logger.Warn("旧账户文件导入失败，可手动处理", "错误", mErr, "源文件", cfg.LegacyAccountsFile)
-	} else if migrated.Imported > 0 {
-		logger.Info("已从旧账户文件导入",
-			"成功", migrated.Imported,
-			"跳过重名", migrated.Skipped,
-			"源文件", migrated.Source,
-		)
-		logger.Warn("旧文件已保留作为回滚依据，确认无误后可自行删除", "路径", migrated.Source)
-	}
-
-	authMgr, initialPassword, err := auth.NewManager(cfg.UsersFile)
-	if err != nil {
-		return err
-	}
-	if initialPassword != "" {
-		// 仅首次启动打印一次，之后只能通过删除用户文件重新生成
-		logger.Warn("已生成初始登录密码，请立即保存并妥善保管",
-			"用户名", authMgr.Username(),
-			"密码", initialPassword,
-			"用户文件", cfg.UsersFile,
-		)
-	}
-
-	if cfg.ReadOnly {
-		logger.Info("已启用只读模式，所有写操作将被拒绝")
-	}
-	if !webui.Available() {
-		logger.Warn("未检测到前端产物，请先执行 pnpm build:ui；否则页面将返回 503")
-	}
-
-	// Cloudflare 客户端在 Web 与 MCP 之间共用，zone/account 缓存因此也能共享
-	cfClient := cfapi.New()
-
-	srv := &httpapi.Server{
-		Store:      store,
-		CF:         cfClient,
-		Auth:       authMgr,
-		Log:        logger,
-		TrustProxy: cfg.TrustProxy,
-		Version:    version,
-		// 内建 MCP 服务：与 Web 界面共用同一份账户存储和 API 客户端，
-		// 通过 /mcp 端点对外提供，支持按 account 参数切换账户。
-		MCP:      mcp.New(store, cfClient, version),
-		MCPToken: cfg.MCPToken,
-	}
-
-	if cfg.MCPToken == "" {
-		logger.Info("MCP 端点已启用，仅接受 Web 会话认证",
-			"路径", "/mcp",
-			"说明", "如需自动化客户端访问，请设置 CF_MCP_TOKEN")
-	} else {
-		logger.Info("MCP 端点已启用，支持 Bearer token 认证", "路径", "/mcp")
-	}
-
-	httpServer := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-
-	// 后台定期清理过期会话，避免内存随运行时间增长
-	stopCleanup := startSessionCleanup(authMgr, logger)
-	defer stopCleanup()
-
-	// 后台巡检：定期检查举报与 Tunnel 状态变化，产出告警供前端通知中心展示。
-	// 巡检只读，不创建/修改/删除任何 Cloudflare 资源。
-	alertCtx, stopAlerts := context.WithCancel(context.Background())
-	defer stopAlerts()
-	stopInspector := srv.StartAlertInspector(alertCtx)
-	defer stopInspector()
-	// 间隔从常量读，不写死：曾经这里硬编码「1 分钟」，
-	// 调整巡检周期后日志仍显示旧值，会让人误判巡检是否生效。
-	logger.Info("后台巡检已启动",
-		"间隔", httpapi.AlertInterval().String(),
-		"说明", "举报审核以天计，故周期较长；需要即时结果请用「立即巡检」")
-
-	// 监听中断信号，收到后优雅关闭
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	errCh := make(chan error, 1)
-	go func() {
-		logger.Info("服务已启动", "地址", cfg.Addr, "版本", version)
-		if cfg.Addr != "127.0.0.1:8787" {
-			logger.Warn("服务监听在非回环地址，请确保已配置 HTTPS 与强密码")
-		}
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-	}()
-
-	select {
-	case err := <-errCh:
-		return err
-	case <-ctx.Done():
-		logger.Info("收到退出信号，正在关闭服务")
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return httpServer.Shutdown(shutdownCtx)
 }
 
-// startSessionCleanup 启动一个后台协程定期清理过期会话，返回停止函数。
-func startSessionCleanup(mgr *auth.Manager, logger *slog.Logger) func() {
-	ticker := time.NewTicker(10 * time.Minute)
-	done := make(chan struct{})
-
-	go func() {
-		for {
-			select {
-			case <-ticker.C:
-				if n := mgr.CleanupExpired(); n > 0 {
-					logger.Info("已清理过期会话", "数量", n)
-				}
-			case <-done:
-				ticker.Stop()
-				return
-			}
-		}
-	}()
-
-	return func() { close(done) }
+// displayCommand 把空命令显示成它的实际含义，便于错误信息可读。
+func displayCommand(command string) string {
+	if command == "" {
+		return "(默认 serve)"
+	}
+	return command
 }

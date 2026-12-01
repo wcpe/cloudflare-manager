@@ -87,6 +87,31 @@ func Load() Config {
 	return cfg
 }
 
+// DefaultAddr 返回 HTTP 监听地址的默认值。
+//
+// 导出是为了让帮助文本与真实默认值同源：曾经 help 里硬编码过这个字符串，
+// 改默认值后帮助就骗人了。
+func DefaultAddr() string { return defaultAddr }
+
+// DefaultDataDirForOS 返回指定平台的数据目录默认值，仅用于帮助文本展示。
+//
+// 为什么要传平台名而不是用 runtime.GOOS：帮助文本要同时告诉用户
+// 「Windows 上是哪个、Linux/macOS 上是哪个」，好让他们在跨平台部署时
+// 心里有数；用 runtime.GOOS 只能显示当前平台那一个。
+//
+// 不能用 filepath.Join 拼这些路径：它按**当前**平台选分隔符，
+// 于是在 Windows 上生成帮助文本时，Unix 路径会被拼成
+// `~\.local\share\...` 这种既不像 Windows 也不像 Unix 的东西。
+// 帮助文本描述的是别的平台，必须硬编码该平台的写法。
+//
+// 取值必须与 defaultDataDir 的实际逻辑保持一致——改那边时同步改这里。
+func DefaultDataDirForOS(osName string) string {
+	if osName == "windows" {
+		return `%LOCALAPPDATA%\cloudflare-manager\` + dataDirName
+	}
+	return "~/.local/share/cloudflare-manager/" + dataDirName
+}
+
 // defaultDataDir 决定数据目录默认位置。
 //
 // 默认放在用户级应用数据目录（%LOCALAPPDATA%\cloudflare-manager\data），

@@ -1,10 +1,22 @@
 // Package mcp 实现 MCP（Model Context Protocol）服务端。
 //
-// 与 apps/mcp 的 Node 版不同，这里的传输层是 HTTP（Streamable HTTP），
-// 因为 Go 版要部署在服务器上供远程访问，不能用 stdio。
+// 传输层与协议逻辑是分开的：本包的 Server.Handle 只负责「一条 JSON-RPC
+// 消息进、一条响应出」，不关心消息从哪来。目前有两处传输实现在复用它：
+//
+//   - HTTP（Streamable HTTP）：见 httpapi/mcp_endpoint.go，服务端部署时用，
+//     可供远程客户端访问；
+//   - stdio：见本包 stdio.go，把本二进制当子进程拉起时用，天然只限本机。
+//
+// 早期版本认为 Go 版「要部署在服务器上，不能用 stdio」，因此只做 HTTP。
+// 这个假设在单二进制模式下不再成立：同一个可执行文件既可以是服务器，
+// 也可以是本地客户端的 stdio 后端，所以 stdio 传输已补齐。
 //
 // 多账户支持：每次 tools/call 通过 account 参数指定目标账户，
 // 在单次请求内切换身份，不需要重建连接。
+//
+// 工具按数据来源分成两组：
+//   - cf_*      直连 Cloudflare API，反映此刻真实状态
+//   - cf_mgr_*  只读管理器本地 SQLite 快照，毫秒级返回，可能已过期
 package mcp
 
 import (
@@ -116,9 +128,16 @@ func marshalContent(v any) (string, error) {
 }
 
 // truncate 截断过长输出并标注，避免一次列表撑爆上下文。
+//
+// 按 rune 边界截断而不是按字节：输出里有大量中文（3 字节 / 字），
+// 直接切片 s[:max] 会把某个字截成半个，产生乱码。
+// 这里用 []rune 转换，代价是一次额外分配，但能保证输出始终是合法 UTF-8。
+// 注意 max 的语义因此变成「字符数上限」，而非字节数——对「别撑爆上下文」
+// 这个目的来说，字符数反而是更贴近直觉的度量。
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	runes := []rune(s)
+	if len(runes) <= max {
 		return s
 	}
-	return fmt.Sprintf("%s\n\n--- 已截断 %d 个字符 ---", s[:max], len(s)-max)
+	return fmt.Sprintf("%s\n\n--- 已截断 %d 个字符 ---", string(runes[:max]), len(runes)-max)
 }

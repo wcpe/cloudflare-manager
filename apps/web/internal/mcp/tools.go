@@ -37,6 +37,13 @@ var zoneParam = map[string]any{
 
 // tools 返回全部工具定义。
 func (s *Server) tools() []toolDefinition {
+	list := s.remoteTools()
+	// 管理器本地快照工具的共性（只读本地、不打 API）放在 mgrTools 里集中描述
+	return append(list, s.mgrTools()...)
+}
+
+// remoteTools 返回直连 Cloudflare API 的工具定义。
+func (s *Server) remoteTools() []toolDefinition {
 	return []toolDefinition{
 		{
 			Name:        "cf_accounts",
@@ -110,6 +117,9 @@ func (s *Server) tools() []toolDefinition {
 				"required": []string{"zone"},
 			},
 		},
+		// DNS 写入定义单独放在 dns_write.go：它是唯一会改动线上资源的工具，
+		// 描述里的风险提示需要与实现同处一文件才好同步维护
+		dnsWriteTool(),
 		{
 			Name:        "cf_abuse_reports",
 			Description: "查询 Cloudflare 滥用举报。默认查「别人举报我」的记录，包含单号、域名、类型（PHISH/DMCA/THREAT 等）、状态、处置摘要。action=submitted 改为查「我提交的举报」。reports 为 null 表示当前没有生效中的举报，不是查询失败。",
@@ -199,11 +209,6 @@ func (s *Server) toolAccounts() toolCallResult {
 
 // toolRequest 对任意端点发起请求。
 func (s *Server) toolRequest(ctx context.Context, args map[string]any) toolCallResult {
-	acc, err := s.requireAccount(argString(args, "account"))
-	if err != nil {
-		return errorResult(err)
-	}
-
 	method := strings.ToUpper(argString(args, "method"))
 	if method == "" {
 		method = http.MethodGet
@@ -212,6 +217,28 @@ func (s *Server) toolRequest(ctx context.Context, args map[string]any) toolCallR
 	path := argString(args, "path")
 	if path == "" {
 		return errorResult(fmt.Errorf("必须提供 path"))
+	}
+
+	// 只读守卫（CF_READONLY）。
+	//
+	// 必须在这里拦：cf_request 能对任意端点发任意方法，是唯一可以绕过
+	// cf_dns_write 守卫的通道。若只给写工具加守卫，只读模式就形同虚设。
+	//
+	// 位置刻意排在 requireAccount 之前：只读是配置层面的拒绝，
+	// 与账户是否存在无关。若先解析账户，只读模式下仍会先报「账户不存在」，
+	// 既误导用户（以为是账户配错了），也让守卫的覆盖面取决于账户解析结果。
+	//
+	// 判定用「非安全方法」而不是「方法等于写方法」：GET/HEAD/OPTIONS
+	// 按 HTTP 语义不产生副作用，其余（POST/PUT/PATCH/DELETE 以及将来
+	// 可能出现的任何方法）一律视为写操作拒绝——白名单更保守，
+	// 漏判的代价是线上被改动，比误拒一个少见的安全方法严重得多。
+	if s.ReadOnly && !isSafeHTTPMethod(method) {
+		return errorResult(readOnlyRejection(method + " 请求"))
+	}
+
+	acc, err := s.requireAccount(argString(args, "account"))
+	if err != nil {
+		return errorResult(err)
 	}
 
 	// 路径中的 {account_id} 占位符自动替换
