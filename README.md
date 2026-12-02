@@ -355,6 +355,22 @@ cfm autostart disable    # 取消
 登记的命令是 `<可执行文件绝对路径> start`。这里用绝对路径而非 `cfm`：
 开机语境下 PATH 未必包含 npm 全局目录，写 `cfm` 会导致自启静默失效。
 
+> ⚠️ **升级后需要重新登记。** 通过 `npm i -g` 安装时，登记的可执行文件位于
+> npm 全局目录下的平台包里（如
+> `%APPDATA%\npm\node_modules\cloudflare-manager-mcp-win32-x64\bin\`）。
+> 一旦执行过 `npm update -g`、`npm uninstall -g`，或切换了 Node 版本
+> （nvm/fnm 会改变全局目录位置），该路径就不再有效，开机自启会失效。
+>
+> 因此**每次升级或切换 Node 版本后，请重新执行一次**：
+>
+> ```bash
+> cfm autostart enable     # 覆盖旧登记，指向当前路径
+> cfm autostart status     # 应显示「路径检查：可执行文件存在」
+> ```
+>
+> `autostart status` 会校验登记路径是否仍然存在。若失效，它会明确报出
+> 「登记已失效」并以退出码 1 结束，不会让问题静默存在。
+
 ### 后台进程管理
 
 进程控制按下列方式实现，与平台原生工具保持一致：

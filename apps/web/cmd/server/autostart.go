@@ -55,6 +55,60 @@ func quoteIfNeeded(path string) string {
 	return path
 }
 
+// exePathFromCommand 从登记的命令里取出可执行文件路径。
+//
+// 命令形如 `"C:\Program Files\app.exe" start` 或 `/opt/app start`。
+// 返回空串表示无法解析（例如命令为空或格式异常），
+// 调用方据此跳过校验而不是报错——解析不出来不等于登记有问题。
+func exePathFromCommand(command string) string {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return ""
+	}
+	// 带引号：取第一对引号内的内容
+	if strings.HasPrefix(command, `"`) {
+		if end := strings.Index(command[1:], `"`); end >= 0 {
+			return command[1 : end+1]
+		}
+		return ""
+	}
+	// 不带引号：取第一个空白之前的部分
+	if idx := strings.IndexAny(command, " \t"); idx > 0 {
+		return command[:idx]
+	}
+	return command
+}
+
+// autostartPathState 描述登记项里那条可执行文件路径的当前状态。
+type autostartPathState struct {
+	// Exe 是解析出的可执行文件路径，空表示无法解析
+	Exe string
+	// Exists 表示该路径当前是否存在
+	Exists bool
+	// Resolvable 表示路径已成功解析（与 Exists 区分：解析失败不算失效）
+	Resolvable bool
+}
+
+// inspectAutostartPath 检查登记的命令是否仍然可用。
+//
+// 为什么需要这个检查：自启登记的是「当时那个可执行文件的绝对路径」。
+// 通过 npm 安装时，该路径位于 npm 全局目录下的平台包里，
+// 会因为 npm update / uninstall、Node 版本切换而失效。
+// 失效后开机自启会**静默失败**——用户只会觉得「自启莫名其妙不管用了」，
+// 没有任何线索。因此这里主动检出并把话说明白。
+func inspectAutostartPath(command string) autostartPathState {
+	exe := exePathFromCommand(command)
+	if exe == "" {
+		return autostartPathState{}
+	}
+	_, statErr := os.Stat(exe)
+	return autostartPathState{
+		Exe:        exe,
+		Exists:     statErr == nil,
+		Resolvable: true,
+	}
+}
+
 // runAutostart 实现 `cfm autostart enable|disable|status`。
 func runAutostart(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
@@ -70,13 +124,29 @@ func runAutostart(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "查询失败：%v\n", err)
 			return 1
 		}
-		if enabled {
-			fmt.Fprintf(stdout, "已启用开机自启\n  命令：%s\n", detail)
-		} else {
+		if !enabled {
 			fmt.Fprintln(stdout, "未启用开机自启")
 			if detail != "" {
 				fmt.Fprintf(stdout, "  %s\n", detail)
 			}
+			return 0
+		}
+
+		fmt.Fprintf(stdout, "已启用开机自启\n  命令：%s\n", detail)
+
+		// 路径有效性检查：登记的是绝对路径，而通过 npm 安装时该路径位于
+		// npm 全局目录里，会随 npm 升级/卸载或 Node 版本切换而失效。
+		// 不检查的话表现是「开机没起来但没有任何报错」，极难排查。
+		state := inspectAutostartPath(detail)
+		if state.Resolvable && !state.Exists {
+			fmt.Fprintf(stdout, "\n⚠ 登记已失效：可执行文件已不存在\n    缺失路径：%s\n", state.Exe)
+			fmt.Fprintf(stdout, "  常见原因：重装/升级过 npm 包，或切换了 Node 版本\n")
+			fmt.Fprintf(stdout, "  处理：重新执行 cloudflare-manager autostart enable\n")
+			// 失效属于需要用户处理的问题，用非零退出码让脚本也能察觉
+			return 1
+		}
+		if state.Resolvable {
+			fmt.Fprintf(stdout, "  路径检查：可执行文件存在\n")
 		}
 		return 0
 

@@ -58,9 +58,11 @@ func printUsage(w io.Writer) {
 开机自启（autostart）：
   enable            登记开机自启，登录时自动执行 start
   disable           取消登记
-  status            查看当前是否已登记
+  status            查看是否已登记，并校验登记的可执行文件是否仍存在
   Windows 写当前用户的注册表 Run 项，Linux 写 ~/.config/autostart，
   macOS 写 ~/Library/LaunchAgents，均无需管理员/root 权限。
+  注意：登记的是可执行文件绝对路径。通过 npm 安装时该路径位于
+  npm 全局目录内，升级或切换 Node 版本后需重新执行 enable。
 
 环境变量：
   CF_WEB_ADDR       HTTP 监听地址（完整 host:port），优先于 CF_PORT/CF_BIND
