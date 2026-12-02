@@ -35,6 +35,7 @@ func printUsage(w io.Writer) {
   cloudflare-manager start  [--port N] [--bind localhost|lan|IP]   后台启动，不占用终端
   cloudflare-manager stop   [--port N] [--bind ...]                停止后台服务
   cloudflare-manager status [--port N] [--bind ...]                查看后台状态
+  cloudflare-manager autostart <enable|disable|status>             开机自启登记
   cloudflare-manager serve  [--port N] [--bind ...]                前台启动（日志打终端）
   cloudflare-manager mcp                MCP stdio 服务（stdin/stdout 上收发 JSON-RPC）
   cloudflare-manager accounts           列出本机配置的账户（token 已脱敏）
@@ -53,6 +54,13 @@ func printUsage(w io.Writer) {
                       lan         所有网卡，局域网可访问
                       IP          只监听该网卡，如 192.168.1.10
                     绑到非回环地址会暴露 Web 面板，请务必配置 HTTPS 与强密码。
+
+开机自启（autostart）：
+  enable            登记开机自启，登录时自动执行 start
+  disable           取消登记
+  status            查看当前是否已登记
+  Windows 写当前用户的注册表 Run 项，Linux 写 ~/.config/autostart，
+  macOS 写 ~/Library/LaunchAgents，均无需管理员/root 权限。
 
 环境变量：
   CF_WEB_ADDR       HTTP 监听地址（完整 host:port），优先于 CF_PORT/CF_BIND

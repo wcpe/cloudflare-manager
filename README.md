@@ -303,6 +303,9 @@ CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 | `cfm stop` | 停止后台服务 |
 | `cfm status` | 查看后台服务状态（监听地址、PID、启动时间、日志位置） |
 | `cfm serve` | 在前台启动（日志直接打终端，适合调试或交给 systemd） |
+| `cfm autostart enable` | 登记开机自启，登录时自动 `start` |
+| `cfm autostart disable` | 取消开机自启 |
+| `cfm autostart status` | 查看是否已登记 |
 | `cfm mcp` | MCP stdio 服务，供本地客户端当子进程启动 |
 | `cfm accounts` | 列出本机账户（token 脱敏） |
 | `cfm tunnels [account]` | 实时查询 Tunnel |
@@ -332,6 +335,25 @@ cfm stop --port 9000                   # 停该端口上的实例
 >
 > 绑到非回环地址时，服务连同它代管的多个账户 token 会对整个网络可见。
 > 该场景**必须**配置 HTTPS 与强密码，或只在可信内网使用。
+
+### 开机自启
+
+```bash
+cfm autostart enable     # 登录时自动启动
+cfm autostart status     # 查看当前登记的命令
+cfm autostart disable    # 取消
+```
+
+各平台都写入**当前用户**范围，不需要管理员/root 权限：
+
+| 平台 | 登记位置 |
+|---|---|
+| Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Linux | `~/.config/autostart/cloudflare-manager.desktop` |
+| macOS | `~/Library/LaunchAgents/cloudflare-manager.plist` |
+
+登记的命令是 `<可执行文件绝对路径> start`。这里用绝对路径而非 `cfm`：
+开机语境下 PATH 未必包含 npm 全局目录，写 `cfm` 会导致自启静默失效。
 
 ### 后台进程管理
 
