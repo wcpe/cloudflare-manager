@@ -32,7 +32,10 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, `cloudflare-manager — Cloudflare 多账户管理器
 
 用法：
-  cloudflare-manager serve             启动 HTTP 服务（Web 面板 + /mcp 端点）
+  cloudflare-manager start             在后台启动 HTTP 服务（不占用当前终端）
+  cloudflare-manager stop              停止后台服务
+  cloudflare-manager status            查看后台服务状态
+  cloudflare-manager serve             在前台启动 HTTP 服务（日志直接打到终端）
   cloudflare-manager mcp                MCP stdio 服务（stdin/stdout 上收发 JSON-RPC）
   cloudflare-manager accounts           列出本机配置的账户（token 已脱敏）
   cloudflare-manager tunnels [account] [--save]  列出 Tunnel；只有一个账户时可省略 account
@@ -40,7 +43,8 @@ func printUsage(w io.Writer) {
   cloudflare-manager version            打印版本号（也可用 --version / -v）
   cloudflare-manager help               显示本说明（也可用 --help / -h）
 
-  不带任何参数时显示本说明；启动服务必须显式写 serve。
+  不带任何参数时显示本说明。
+  日常用 start/stop/status 管理后台服务；serve 用于前台调试或交给 systemd 托管。
 
 环境变量：
   CF_WEB_ADDR       HTTP 监听地址，默认 %s
@@ -73,8 +77,10 @@ HTTP 代理（仅影响访问 Cloudflare API 的出站请求，不影响本地�
   - mcp 模式把 stdout 完全交给 JSON-RPC 协议，因此不能与管道混用日志。
   - 除 tunnels/abuse 外，其余子命令都不接受额外参数；多写参数会以用法错误退出。
   - tunnels/abuse 本就实时打 Cloudflare API（不读快照库）；--save 只追加「写库」这一步。
-  - 若本机已有 serve 在跑，tunnels/abuse 会复用它；CLI 自身从不启动进程，
-    服务没在跑就直接连 Cloudflare。--save 始终直连，因为要写快照库。
+  - 若本机已有服务在跑，tunnels/abuse 会复用它；CLI 自身从不启动进程。
+    --save 始终直连，因为要写快照库。
+  - start 会把服务日志写到数据目录下的 serve.log，PID 记录在同目录的 serve.pid。
+  - 只有显式执行 start 才会创建后台进程；stop 依据 serve.pid 定位并结束它。
 `,
 		config.DefaultAddr(),
 		config.DefaultDataDirForOS("windows"),

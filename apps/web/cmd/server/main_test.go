@@ -77,7 +77,7 @@ func TestRunHelp(t *testing.T) {
 			t.Errorf("%s 的退出码应为 0，实际 %d", arg, code)
 		}
 		// 帮助必须列出全部子命令，否则用户无从发现它们
-		for _, want := range []string{"serve", "mcp", "accounts", "tunnels", "abuse", "version"} {
+		for _, want := range []string{"serve", "start", "stop", "status", "mcp", "accounts", "tunnels", "abuse", "version"} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("%s 的输出缺少子命令 %q", arg, want)
 			}
@@ -150,7 +150,7 @@ func TestRunAbuseTooManyArgs(t *testing.T) {
 // 静默忽略最典型的危害：`serve --port 9000` 按默认端口启动，
 // 用户以为换端口了，排查半天。
 func TestRunRejectsExtraArgs(t *testing.T) {
-	for _, command := range []string{"serve", "mcp", "stdio", "accounts", "version", "help", "--version", "-h"} {
+	for _, command := range []string{"serve", "start", "stop", "status", "mcp", "stdio", "accounts", "version", "help", "--version", "-h"} {
 		t.Run(command, func(t *testing.T) {
 			testEnv(t)
 			code, stdout, stderr := runCLI(t, command, "unexpected")
@@ -231,7 +231,7 @@ func TestRunDefaultShowsHelp(t *testing.T) {
 		t.Fatalf("无参数应返回 0，实际 %d（stderr：%s）", code, stderr)
 	}
 	// 帮助必须列出全部子命令，否则用户无从发现它们
-	for _, want := range []string{"serve", "mcp", "accounts", "tunnels", "abuse", "version"} {
+	for _, want := range []string{"serve", "start", "stop", "status", "mcp", "accounts", "tunnels", "abuse", "version"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("无参数输出缺少子命令 %q：%s", want, stdout)
 		}

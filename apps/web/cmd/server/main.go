@@ -1,7 +1,10 @@
 // 单二进制入口，按子命令分发三种运行模式：
 //
 //	cloudflare-manager               显示帮助
-//	cloudflare-manager serve         HTTP 服务（Web 面板 + /mcp 端点）
+//	cloudflare-manager serve         HTTP 服务（前台运行，占住当前终端）
+//	cloudflare-manager start         在后台启动 HTTP 服务
+//	cloudflare-manager stop          停止后台服务
+//	cloudflare-manager status        查看后台服务状态
 //	cloudflare-manager mcp          MCP stdio 服务，供本地客户端当子进程使用
 //	cloudflare-manager accounts     列出账户
 //	cloudflare-manager tunnels …    列出 Tunnel
@@ -80,6 +83,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case "serve":
 		return runServe(stderr)
+	case "start":
+		return runStart(stdout, stderr)
+	case "stop":
+		return runStop(stdout, stderr)
+	case "status":
+		return runStatus(stdout, stderr)
 	case "mcp", "stdio":
 		return runMCP(stdin, stdout, stderr)
 	case "accounts":
