@@ -9,23 +9,49 @@ import (
 
 // Windows 进程创建标志。
 //
-// CREATE_NEW_PROCESS_GROUP：让子进程不接收当前控制台发出的 Ctrl+C，
-// 否则用户在终端里按一次 Ctrl+C 会把后台服务一并带走。
-// DETACHED_PROCESS：不继承父进程的控制台，使其真正独立于当前会话。
-// CREATE_NO_WINDOW：不分配控制台窗口。与 DETACHED_PROCESS 一起用，
-// 才能覆盖「控制台子系统程序」和「GUI 子系统程序」两种情况，
-// 否则某些环境下仍可能闪出一个窗口。
+// 这里的关键教训：**DETACHED_PROCESS 不是「无窗口」标志**。
+// 它的语义是「不继承父控制台」，而控制台子系统程序以它启动时，
+// 加载器仍会短暂分配控制台再脱离——表现就是命令行窗口一闪而过。
+// 真正保证「不出现任何窗口」的是 CREATE_NO_WINDOW。
+//
+// 因此下面所有派生进程（守护进程与辅助命令）一律使用 CREATE_NO_WINDOW，
+// 不再使用 DETACHED_PROCESS。
 const (
+	// CREATE_NEW_PROCESS_GROUP：子进程自成一个进程组，
+	// 不接收父控制台发出的 Ctrl+C —— 否则用户按一次 Ctrl+C
+	// 会把后台服务一并带走。
 	createNewProcessGroup = 0x00000200
-	detachedProcess       = 0x00000008
-	createNoWindow        = 0x08000000
+	// CREATE_NO_WINDOW：控制台子系统程序以「无窗口」方式运行。
+	// 这是唯一能让控制台程序完全不闪窗口的开关。
+	//
+	// 它还会为子进程建立独立于父终端的控制台环境，
+	// 因此用户关掉终端时，子进程不会收到 CTRL_CLOSE_EVENT 而一起退出——
+	// 这正是我们需要的「脱离终端存活」效果，无需 DETACHED_PROCESS。
+	createNoWindow = 0x08000000
 )
 
-// detachProcess 让子进程脱离当前终端会话，父进程退出后继续运行。
+// hideWindow 让短命辅助命令（tasklist / netstat / taskkill / reg）
+// 完全静默地运行，不闪现任何窗口。
+func hideWindow(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= createNoWindow
+	// HideWindow 只对 GUI 子系统程序生效，与上面的标志互补：
+	// 本程序的辅助命令是控制台程序（靠 createNoWindow），
+	// 但保留它也覆盖了将来可能出现的 GUI 子进程。
+	cmd.SysProcAttr.HideWindow = true
+}
+
+// detachProcess 让**守护进程**脱离当前终端会话，父进程退出后继续运行。
 //
 // 只被 `cfm start`（用户显式执行）调用，不存在任何隐式触发路径。
-// 同时也被 tasklist / taskkill 这类辅助命令复用：它们本就在后台路径上
-// 被频繁调用，不隐藏窗口的话会在某些环境里闪出控制台。
+//
+// 与 hideWindow 的唯一区别是额外加了 CREATE_NEW_PROCESS_GROUP：
+// 守护进程要长期运行，必须保证用户在终端里按 Ctrl+C 时不被一起带走。
 func detachProcess(cmd *exec.Cmd) {
 	if cmd == nil {
 		return
@@ -33,7 +59,6 @@ func detachProcess(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	// 用 |= 叠加而不是直接赋值：调用方可能已经设过其它标志
-	cmd.SysProcAttr.CreationFlags |= createNewProcessGroup | detachedProcess | createNoWindow
+	cmd.SysProcAttr.CreationFlags |= createNoWindow | createNewProcessGroup
 	cmd.SysProcAttr.HideWindow = true
 }

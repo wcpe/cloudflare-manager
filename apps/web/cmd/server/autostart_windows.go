@@ -25,7 +25,7 @@ func autostartEnable(command string) error {
 		"/d", command,
 		"/f",
 	)
-	detachProcess(cmd)
+	hideWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%v（%s）", err, strings.TrimSpace(string(out)))
 	}
@@ -40,7 +40,7 @@ func autostartDisable() (bool, error) {
 	}
 
 	cmd := exec.Command("reg", "delete", autostartRunKey, "/v", autostartName, "/f")
-	detachProcess(cmd)
+	hideWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		// 条目不存在时 reg 以非零退出，这不算错误
 		msg := strings.TrimSpace(string(out))
@@ -55,7 +55,7 @@ func autostartDisable() (bool, error) {
 // autostartStatus 查询自启项是否已登记，并返回登记的命令。
 func autostartStatus() (bool, string, error) {
 	cmd := exec.Command("reg", "query", autostartRunKey, "/v", autostartName)
-	detachProcess(cmd)
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		// 查不到即未登记，这在正常不过，不当作错误

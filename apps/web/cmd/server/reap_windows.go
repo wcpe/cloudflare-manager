@@ -18,7 +18,7 @@ func portListenerPIDs(port int) []int {
 		return nil
 	}
 	cmd := exec.Command("netstat", "-ano", "-p", "tcp")
-	detachProcess(cmd)
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil
@@ -56,7 +56,7 @@ func processImageName(pid int) string {
 		return ""
 	}
 	cmd := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/FO", "CSV", "/NH")
-	detachProcess(cmd)
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

@@ -24,7 +24,7 @@ func processAlive(pid int) bool {
 	cmd := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/FO", "CSV", "/NH")
 	// 隐藏窗口：这条命令会在后台路径上被频繁调用，
 	// 不隐藏的话某些环境下会闪出控制台窗口。
-	detachProcess(cmd)
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		// tasklist 不可用（极少数精简系统）时保守地认为进程已不在，
@@ -44,6 +44,6 @@ func killProcessTree(pid int) error {
 		return fmt.Errorf("无效 PID：%d", pid)
 	}
 	cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
-	detachProcess(cmd)
+	hideWindow(cmd)
 	return cmd.Run()
 }
