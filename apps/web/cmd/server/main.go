@@ -1,6 +1,7 @@
 // 单二进制入口，按子命令分发三种运行模式：
 //
-//	cloudflare-manager [serve]      HTTP 服务（Web 面板 + /mcp 端点），默认行为
+//	cloudflare-manager               显示帮助
+//	cloudflare-manager serve         HTTP 服务（Web 面板 + /mcp 端点）
 //	cloudflare-manager mcp          MCP stdio 服务，供本地客户端当子进程使用
 //	cloudflare-manager accounts     列出账户
 //	cloudflare-manager tunnels …    列出 Tunnel
@@ -68,7 +69,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	switch command {
-	case "", "serve":
+	case "":
+		// 无参数时打印帮助，而不是隐式启动服务。
+		//
+		// 早先空命令等价于 serve，直接敲 `cfm` 会在用户毫无预期的情况下
+		// 占用 8787 端口并在前台阻塞；想确认用法的人反而被挂住。
+		// 现在启动服务必须显式写 `serve`：多打一个词的成本，
+		// 远低于「以为是看帮助、实际起了个服务」的困惑。
+		printUsage(stdout)
+		return 0
+	case "serve":
 		return runServe(stderr)
 	case "mcp", "stdio":
 		return runMCP(stdin, stdout, stderr)
@@ -96,7 +106,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // acceptsPositionalArgs 判断该子命令是否接受位置参数。
 //
 // 目前只有 tunnels / abuse 接受（可选的 account）。
-// 空命令等价于 serve，同样不接受额外参数。
+// 空命令等价于 help，同样不接受额外参数。
 func acceptsPositionalArgs(command string) bool {
 	switch command {
 	case "tunnels", "abuse":
@@ -109,7 +119,7 @@ func acceptsPositionalArgs(command string) bool {
 // displayCommand 把空命令显示成它的实际含义，便于错误信息可读。
 func displayCommand(command string) string {
 	if command == "" {
-		return "(默认 serve)"
+		return "(默认 help)"
 	}
 	return command
 }

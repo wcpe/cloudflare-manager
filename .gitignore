@@ -38,6 +38,11 @@ cloudflare-manager-linux-*
 *.exe
 *~
 
+# 独立发布产物（scripts/build-release.mjs 的输出）。
+# 单独列出而不仅靠上面的 *.exe：Linux/macOS 产物没有后缀，
+# 只写 *.exe 会让这两类 20 MB 的二进制混进版本库。
+dist/
+
 # Go 测试与覆盖率
 *.test
 *.out

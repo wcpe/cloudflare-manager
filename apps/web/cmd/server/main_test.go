@@ -169,16 +169,18 @@ func TestRunRejectsExtraArgs(t *testing.T) {
 	}
 }
 
-// 无参数等价于 serve，同样不接受额外参数
-func TestRunDefaultCommandRejectsExtraArgs(t *testing.T) {
+// 无参数不再等价 serve：但仍不接受位置参数，多余参数必须被拒绝。
+//
+// 空命令走的是 help 分支，与未知命令一样属于「不需要位置参数」的情形；
+// 若不拒绝，`cfm some-account` 会静默打印帮助，让人以为查询执行了。
+func TestRunEmptyCommandRejectsExtraArgs(t *testing.T) {
 	testEnv(t)
-	// 空命令走 serve；这里用 "unexpected" 触发多余参数检查
 	code, _, stderr := runCLI(t, "unexpected")
 	if code != 2 {
-		t.Fatalf("未知命令应返回 2，实际 %d", code)
+		t.Fatalf("多余参数应返回用法错误码 2，实际 %d", code)
 	}
-	if !strings.Contains(stderr, "未知命令") {
-		t.Errorf("应说明未知命令：%s", stderr)
+	if !strings.Contains(stderr, "不接受额外参数") {
+		t.Errorf("应说明不接受额外参数：%s", stderr)
 	}
 }
 
@@ -217,17 +219,37 @@ func TestRunServeBranchSelected(t *testing.T) {
 	}
 }
 
-// 默认命令（无参数）等价于 serve：同样走到 serve 分支
-func TestRunDefaultIsServe(t *testing.T) {
+// 无参数时显示帮助并以 0 退出，绝不隐式启动服务。
+//
+// 这里刻意不设 CF_WEB_ADDR：旧行为（无参即 serve）一旦回潮，
+// 会真的尝试监听默认端口并阻塞，测试就会超时——比断言退出码更难掩饰。
+func TestRunDefaultShowsHelp(t *testing.T) {
 	testEnv(t)
-	t.Setenv("CF_WEB_ADDR", "256.256.256.256:99999")
 
-	code, _, stderr := runCLI(t)
-	if code != 1 {
-		t.Fatalf("无参数应等价于 serve 并返回 1，实际 %d（stderr：%s）", code, stderr)
+	code, stdout, stderr := runCLI(t)
+	if code != 0 {
+		t.Fatalf("无参数应返回 0，实际 %d（stderr：%s）", code, stderr)
 	}
-	if !strings.Contains(stderr, "服务启动失败") {
-		t.Errorf("stderr 应包含启动失败日志：%s", stderr)
+	// 帮助必须列出全部子命令，否则用户无从发现它们
+	for _, want := range []string{"serve", "mcp", "accounts", "tunnels", "abuse", "version"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("无参数输出缺少子命令 %q：%s", want, stdout)
+		}
+	}
+	// 未进入 serve，因此不应出现任何启动日志
+	if strings.Contains(stderr, "服务已启动") || strings.Contains(stderr, "服务启动失败") {
+		t.Errorf("无参数不应启动服务：%s", stderr)
+	}
+}
+
+// 无参输出与 help 输出必须完全一致：两处同源，避免文案漂移。
+func TestRunDefaultMatchesHelpOutput(t *testing.T) {
+	testEnv(t)
+
+	_, defaultOut, _ := runCLI(t)
+	_, helpOut, _ := runCLI(t, "help")
+	if defaultOut != helpOut {
+		t.Errorf("无参数输出与 help 不一致\n无参：%q\nhelp：%q", defaultOut, helpOut)
 	}
 }
 

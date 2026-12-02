@@ -32,13 +32,15 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, `cloudflare-manager — Cloudflare 多账户管理器
 
 用法：
-  cloudflare-manager [serve]            启动 HTTP 服务（Web 面板 + /mcp 端点），默认命令
+  cloudflare-manager serve             启动 HTTP 服务（Web 面板 + /mcp 端点）
   cloudflare-manager mcp                MCP stdio 服务（stdin/stdout 上收发 JSON-RPC）
   cloudflare-manager accounts           列出本机配置的账户（token 已脱敏）
   cloudflare-manager tunnels [account] [--save]  列出 Tunnel；只有一个账户时可省略 account
   cloudflare-manager abuse [account] [--save]    列出滥用举报；只有一个账户时可省略 account
   cloudflare-manager version            打印版本号（也可用 --version / -v）
   cloudflare-manager help               显示本说明（也可用 --help / -h）
+
+  不带任何参数时显示本说明；启动服务必须显式写 serve。
 
 环境变量：
   CF_WEB_ADDR       HTTP 监听地址，默认 %s
@@ -48,6 +50,15 @@ func printUsage(w io.Writer) {
   CF_DB_PATH        SQLite 数据库路径，覆盖 CF_DATA_DIR 推导出的默认值
   CF_MCP_TOKEN      /mcp 端点的 Bearer 令牌；为空时仅接受 Web 会话认证
   CF_READONLY       设为 1 时拒绝一切写操作（含 cf_dns_write 与 cf_request 的写方法）
+  CF_LOCAL_ADDR     本机常驻服务的地址，默认 127.0.0.1:8787
+  CF_LOCAL_TOKEN    本机专用令牌；留空则从数据目录的 local-token 读取或自动生成
+  CF_NO_AUTOSPAWN   设为 1 时 CLI 不复用常驻服务，一律直连 Cloudflare
+
+HTTP 代理（仅影响访问 Cloudflare API 的出站请求，不影响本地监听）：
+  HTTP_PROXY        HTTP 请求的代理地址，如 http://127.0.0.1:7890
+  HTTPS_PROXY       HTTPS 请求的代理地址（访问 api.cloudflare.com 走这一项）
+  NO_PROXY          不走代理的主机列表，逗号分隔
+                    以上均由 Go 标准库自动读取，无需额外配置开关。
 
 当前生效的路径（受环境变量影响，可能与上面的默认值不同）：
   数据目录  %s
@@ -62,6 +73,8 @@ func printUsage(w io.Writer) {
   - mcp 模式把 stdout 完全交给 JSON-RPC 协议，因此不能与管道混用日志。
   - 除 tunnels/abuse 外，其余子命令都不接受额外参数；多写参数会以用法错误退出。
   - tunnels/abuse 本就实时打 Cloudflare API（不读快照库）；--save 只追加「写库」这一步。
+  - 若本机已有 serve 在跑，tunnels/abuse 会复用它；CLI 自身从不启动进程，
+    服务没在跑就直接连 Cloudflare。--save 始终直连，因为要写快照库。
 `,
 		config.DefaultAddr(),
 		config.DefaultDataDirForOS("windows"),

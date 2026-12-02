@@ -87,6 +87,23 @@ func serve(stderr io.Writer) error {
 	// Cloudflare 客户端在 Web 与 MCP 之间共用，zone/account 缓存因此也能共享
 	cfClient := cfapi.New()
 
+	// 本机 CLI 复用的专用令牌。
+	//
+	// 自动生成并落在数据目录，目的是让 `cfm tunnels` 这类命令能直接复用
+	// 这个常驻服务，而不必要求用户先去配一个 CF_MCP_TOKEN。
+	// 生成失败不阻断启动：Web 面板与 MCP 端点照常工作，
+	// 只是 CLI 会退回直连模式（稍慢，但功能完整）。
+	localToken, tokenErr := config.LoadOrCreateLocalToken(cfg.DataDir)
+	if tokenErr != nil {
+		logger.Warn("本机令牌不可用，CLI 将退回直连模式",
+			"错误", tokenErr,
+			"数据目录", cfg.DataDir,
+		)
+		localToken = ""
+	} else if localToken != "" {
+		logger.Info("本机 CLI 通道已启用", "令牌文件", config.LocalTokenPath(cfg.DataDir))
+	}
+
 	srv := &httpapi.Server{
 		Store:      store,
 		CF:         cfClient,
@@ -97,8 +114,9 @@ func serve(stderr io.Writer) error {
 		// 内建 MCP 服务：与 Web 界面共用同一份账户存储和 API 客户端，
 		// 通过 /mcp 端点对外提供，支持按 account 参数切换账户。
 		// 只读模式一并传入：/mcp 端点暴露的写工具必须与 Web 写接口保持同一套约束。
-		MCP:      mcp.NewWithOptions(store, cfClient, version, mcp.Options{ReadOnly: cfg.ReadOnly}),
-		MCPToken: cfg.MCPToken,
+		MCP:        mcp.NewWithOptions(store, cfClient, version, mcp.Options{ReadOnly: cfg.ReadOnly}),
+		MCPToken:   cfg.MCPToken,
+		LocalToken: localToken,
 	}
 
 	if cfg.MCPToken == "" {

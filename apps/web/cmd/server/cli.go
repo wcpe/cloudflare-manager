@@ -127,6 +127,22 @@ func runMCPBackedCLI(tool, name string, args []string, stdout, stderr io.Writer)
 		params["account"] = positional[0]
 	}
 
+	// 复用本机常驻服务（若可用）。
+	//
+	// 只在纯查询时尝试：--save 要写快照库，而写库逻辑在 serve 里没有对应
+	// 的 MCP 工具（cf_mgr_* 全是读快照的），为它单开一条写通路得不偿失。
+	// 何况 --save 本身就是「打 API + 落库」的重活，绕经服务只会多一次序列化。
+	if !save {
+		if text, isErr, used := tryLocalReuse(cfg, tool, params, stderr); used {
+			if isErr {
+				fmt.Fprintln(stderr, text)
+				return 1
+			}
+			fmt.Fprintln(stdout, strings.TrimRight(text, "\n"))
+			return 0
+		}
+	}
+
 	cfClient := cfapi.New()
 	// CLI 目前只用于只读查询，但仍按配置传入只读标记：
 	// 将来若把这些子命令扩展到写操作，守卫已经就位，不必再改构造点。
@@ -162,8 +178,58 @@ func runMCPBackedCLI(tool, name string, args []string, stdout, stderr io.Writer)
 	return 0
 }
 
-// parseCLIFlags 把参数分离成位置参数与 --save 标志。
+// tryLocalReuse 尝试经本机常驻服务执行工具调用。
 //
+// 返回值 used 表示「是否成功地把活交给了本机服务」。为 false 时调用方
+// 必须回退到进程内直连——这是本函数的契约：**任何异常都不算致命**。
+//
+// 三种情况视为「不可用」，一律安静回退：
+//   - 用户显式关闭了复用（CF_NO_AUTOSPAWN）；
+//   - 本机令牌拿不到（数据目录不可写等）；
+//   - 探测失败或调用失败。
+//
+// 但「调用成功而工具报错」（isErr）属于**业务结果**，必须原样返回给调用方，
+// 不能因为「服务端说账户不存在」就回退直连再试一次——那只会把同一条错误
+// 变成两次网络往返，还让用户看到两条重复的错误。
+//
+// **本函数绝不启动新进程**。曾经这里会在探测失败时自动拉起一个 serve，
+// 但那引入了无法接受的副作用：拉起用的是 os.Executable()，在测试宿主里
+// 它就是测试二进制本身，而 Go 测试进程会忽略未知位置参数并继续跑全部用例，
+// 于是每个副本又去拉起下一个副本——递归自我复制，每次还附带一个控制台窗口。
+// 复用「已经在跑的服务」没有这个风险，收益也依然成立（省掉重复加载与查询）。
+func tryLocalReuse(cfg config.Config, tool string, params map[string]any, stderr io.Writer) (text string, isErr bool, used bool) {
+	if cfg.NoAutoSpawn {
+		// 用户明确要求不要复用，直接跳过。这是配置使然，不必提示。
+		return "", false, false
+	}
+
+	token := cfg.LocalToken
+	if token == "" {
+		// 未通过环境变量提供时，从数据目录读取（与 serve 生成的位置一致）。
+		var err error
+		token, err = config.LoadOrCreateLocalToken(cfg.DataDir)
+		if err != nil || token == "" {
+			return "", false, false
+		}
+	}
+
+	ctx := context.Background()
+
+	// 没有服务在跑就安静回退直连。不拉起、不提示：
+	// 「服务没开」是完全正常的状态，每次命令都打一条提示只会变成噪音。
+	if !probeLocal(ctx, cfg.LocalAddr) {
+		return "", false, false
+	}
+
+	out, isErr, err := callLocalTool(ctx, cfg.LocalAddr, token, tool, params)
+	if err != nil {
+		fmt.Fprintf(stderr, "提示：本机服务不可用（%v），本次直接查询。\n", err)
+		return "", false, false
+	}
+	return out, isErr, true
+}
+
+// parseCLIFlags 把参数分离成位置参数与 --save 标志。
 // 手解析而不引入 flag 包：参数只有一个标志加一个可选位置参数，
 // flag 包的全局状态与「-x 也当 flag」的宽匹配反而更绕。
 // 未知的 -- 前缀参数一律按用法错误拒绝，避免「以为加了 --save 实际拼错了」

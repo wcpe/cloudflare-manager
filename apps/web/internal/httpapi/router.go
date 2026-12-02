@@ -34,6 +34,11 @@ type Server struct {
 	// 为空时只允许通过 Web 会话访问。
 	MCPToken string
 
+	// LocalToken 是本机 CLI 专用的 Bearer 令牌。
+	// 与 MCPToken 并用但约束更严：除令牌匹配外，还要求请求来自回环地址。
+	// 为空表示不启用本机通道（所有请求按原有规则校验）。
+	LocalToken string
+
 	// Alerts 是后台巡检告警中心。零值时自动初始化，调用方无需显式赋值。
 	// 巡检本身由 StartAlertInspector 启动，未启动时该字段仍可读取（返回空列表）。
 	Alerts *alertCenter

@@ -72,7 +72,7 @@ Linux:    ~/.local/share/cloudflare-manager/data/
 便携部署（整个目录拷到服务器）时用 `CF_DATA_DIR` 覆盖：
 
 ```bash
-CF_DATA_DIR=/opt/cloudflare-manager/data ./cloudflare-manager
+CF_DATA_DIR=/opt/cloudflare-manager/data ./cloudflare-manager serve
 ```
 
 整个 `data/` 目录可整体备份或迁移。`cloudflare.db*` 三个文件必须一起拷走，
@@ -159,8 +159,10 @@ pnpm verify           # 逐账户检查 token、权限、可访问域名
 ```bash
 pnpm install          # 首次需要，安装前端依赖
 pnpm build            # 构建前端 + 编译 Go
-./cloudflare-manager               # Windows: 用 cloudflare-manager.exe
+./cloudflare-manager serve         # Windows: 用 cloudflare-manager.exe
 ```
+
+> 不带任何子命令运行会打印帮助，**不会**启动服务——启动必须显式写 `serve`。
 
 打开 `http://127.0.0.1:8787`。**首次启动会在日志打印一次初始密码**：
 
@@ -173,6 +175,34 @@ level=INFO  msg=服务已启动 地址=0.0.0.0:8787
 用户名固定 `admin`，密码哈希存于 `data/users.json`。忘记密码时删除该文件重启即可重新生成。
 
 登录后侧栏顶部「+ 添加」即可录入账户，数据存入 `data/cloudflare.db`。
+
+### 免 Node 安装（可选）
+
+`npm i -g cloudflare-manager-mcp` 是最省事的安装方式，但它的 `cfm` 入口是一个
+Node 薄壳：每次调用都要先启动 Node 再转发生 Go 进程，多出约 0.5 秒启动开销。
+如果不需要这个壳，可以直接用单文件二进制：
+
+```bash
+# 1. 构建（Windows 上可交叉编译全部平台）
+pnpm build:release
+# 产物在 dist/release/，如 cloudflare-manager-win32-x64-v0.1.0.exe
+
+# 2. 放入 PATH 后直接使用
+cloudflare-manager-win32-x64-v0.1.0.exe tunnels 我的账户
+```
+
+两者是**同一个 Go 二进制**，行为完全一致，只是分发通道不同：
+
+| | npm 安装 | 单文件二进制 |
+|---|---|---|
+| 安装方式 | `npm i -g` | 下载后放 PATH |
+| 启动开销 | 多一层 Node（约 0.5s） | 无 |
+| 自动更新 | `npm update -g` | 手动替换 |
+| 命令名 | `cfm` / `cloudflare-manager-mcp` | 文件本身的名字 |
+
+> 为什么 npm 包不能直接指向裸 exe：npm 为 `bin` 生成的启动脚本（`cfm`、
+> `cfm.cmd`、`cfm.ps1`）会把入口硬编码成 `node <js>`，因此「省掉 Node」
+> 只能走独立分发，无法通过改配置实现。
 
 ### 4. 接入 MCP
 
@@ -206,7 +236,7 @@ MCP 客户端配置：
 
 ```bash
 export CF_MCP_TOKEN=你的随机令牌
-./cloudflare-manager
+./cloudflare-manager serve
 ```
 
 客户端配置（支持 Streamable HTTP 的客户端）：
@@ -257,11 +287,27 @@ cf_dns_list({ account: "个人", zone: "example.com" })
 
 ## 二、常用命令
 
+CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
+
+| 命令 | 作用 |
+|---|---|
+| `cfm` | 显示帮助（不带子命令时不会启动服务） |
+| `cfm serve` | 启动 Web 面板 + `/mcp` 端点 |
+| `cfm mcp` | MCP stdio 服务，供本地客户端当子进程启动 |
+| `cfm accounts` | 列出本机账户（token 脱敏） |
+| `cfm tunnels [account]` | 实时查询 Tunnel |
+| `cfm abuse [account]` | 实时查询滥用举报 |
+| `cfm tunnels [account] --save` | 查询后把该账户快照写入数据库，供 `cf_mgr_*` 工具读取 |
+| `cfm version` | 打印版本号 |
+
+开发与测试：
+
 | 命令 | 作用 |
 |---|---|
 | `pnpm build` | 构建前端 + 编译 Windows 二进制 |
 | `pnpm build:ui` | 只构建前端 |
 | `pnpm build:linux` | 交叉编译 Linux 二进制 |
+| `pnpm build:release` | 构建带版本号的独立发布产物（免 Node，输出到 `dist/release/`） |
 | `pnpm dev` | 前端热更新（自动代理 `/api`） |
 | `pnpm start:web` | 运行 Go 服务（开发模式） |
 | `pnpm start:mcp` | 运行 MCP 服务 |
@@ -355,11 +401,38 @@ cf.example.com {
 | `CF_TRUST_PROXY` | 关闭 | 为 `1` 时信任 `X-Forwarded-For` |
 | `CF_READONLY` | 关闭 | 为 `1` 时拒绝一切写操作 |
 | `CF_MCP_TOKEN` | 空 | `/mcp` 端点的 Bearer 令牌；为空时只接受 Web 会话 |
+| `CF_LOCAL_ADDR` | `127.0.0.1:8787` | 本机 CLI 复用常驻服务所用的回环地址 |
+| `CF_LOCAL_TOKEN` | 自动生成 | 本机专用令牌，落在 `<数据目录>/local-token` |
+| `CF_NO_AUTOSPAWN` | 关闭 | 为 `1` 时 CLI 不复用常驻服务，一律直连 Cloudflare |
 
 **注意**：`CF_ACCOUNTS_FILE` 在 v2 起只用于**迁移**——把旧的文本账户文件导入 SQLite。
 日常读取与写入都走数据库，改这个变量不会影响已导入的数据。
 
+### CLI 复用常驻服务
+
+如果本机已经有 `cfm serve` 在跑，`cfm tunnels` / `cfm abuse` 会直接复用它的
+连接与缓存，省掉重复加载数据库和重复建连的开销：
+
+```bash
+cfm serve            # 一个终端里常驻
+cfm tunnels 我的账户  # 另一个终端里查询，自动复用上面那个服务
+```
+
+几点行为约定：
+
+- **CLI 从不启动进程**。服务没在跑就安静直连 Cloudflare，行为与没有这功能时完全一致。
+  需要常驻服务就自己显式执行 `cfm serve`，不会有意外的后台进程。
+- 复用失败（令牌失配、端口被别的程序占用等）一律回退直连，只在 stderr 提示一句，
+  不影响命令退出码。
+- `--save` 始终直连：它要写快照库，而写库没有对应的 MCP 工具，绕经服务反而更慢。
+- 不希望复用时设 `CF_NO_AUTOSPAWN=1`。
+
+安全边界：`local-token` 仅本机回环地址可用——除令牌匹配外还强制校验请求来源，
+即使令牌文件被同机其他用户读到，也无法从外部网络利用。删除该文件即可吊销，
+下次启动 `serve` 会重新生成。
+
 ---
+
 
 ## 五、功能与安全
 

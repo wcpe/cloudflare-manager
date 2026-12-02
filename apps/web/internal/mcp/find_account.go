@@ -10,7 +10,7 @@ import (
 
 // 本地账户搜索（cf_find_account）。
 //
-// 解决的问题：「demo.net 这个域名属于哪个账户？」
+// 解决的问题：「example.com 这个域名属于哪个账户？」
 // 没有这个工具时只能逐个账户调 cf_tunnels / cf_request 去试探，
 // 10 个账户就是 10 次网络往返；而摘要快照里已经缓存了每个账户的域名列表，
 // 查本地库就能秒回，且不消耗任何 Cloudflare 配额。
@@ -350,7 +350,7 @@ func findAccountTool() toolDefinition {
 		Name: "cf_find_account",
 		Description: "按关键词在管理器本地快照里搜索账户：可匹配域名、账户名、account_id、备注。" +
 			"数据来源：管理器本地快照，非实时 API，毫秒级返回且不消耗 Cloudflare 配额。" +
-			"典型用途：「demo.net 这个域名属于哪个账户」——不必逐个账户去试探。" +
+			"典型用途：「example.com 这个域名属于哪个账户」——不必逐个账户去试探。" +
 			"匹配分级：域名精确 100 > 账户名/account_id 精确 90 > 域名后缀 70 > 账户名包含 50 > 域名包含 40 > account_id 前缀 30 > 备注包含 20。" +
 			"keyword 为空时按名称列出全部账户。找不到时可能是该账户尚无摘要快照，需先在 Web 面板刷新。",
 		InputSchema: map[string]any{

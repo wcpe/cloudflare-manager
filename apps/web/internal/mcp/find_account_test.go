@@ -76,14 +76,14 @@ func newFindAccountServer(t *testing.T) *Server {
 	items := []fixture{
 		{
 			// 域名精确匹配场景：搜 example.com 应得 100
-			acc:    accounts.Account{Name: "示例账户", Token: "cfat_11111111111111111111", AccountID: "11111111111111111111111111111111", Remark: "主力 example.com"},
-			zones:  []string{"example.com", "www.example.com", "other.me"},
+			acc:    accounts.Account{Name: "AlphaAccount", Token: "cfat_11111111111111111111", AccountID: "11111111111111111111111111111111", Remark: "主账号 example.com（sample 备份）"},
+			zones:  []string{"example.com", "www.example.com", "other.net"},
 			zoneCt: 3,
 		},
 		{
 			// 域名后缀匹配场景：搜 example.com 时 www.example.com 命中 70；
 			// 同时名称精确匹配场景：搜 Sample2026 得 90
-			acc:    accounts.Account{Name: "Sample2026", Token: "cfat_22222222222222222222", AccountID: "0123456789abcdef0123456789abcdef", Note: "sample.org 主站"},
+			acc:    accounts.Account{Name: "Sample2026", Token: "cfat_22222222222222222222", AccountID: "22222222222222222222222222222222", Note: "sample.org 主站"},
 			zones:  []string{"sample.org"},
 			zoneCt: 1,
 		},
@@ -171,10 +171,10 @@ func TestFindAccountZoneExact(t *testing.T) {
 		t.Fatalf("应命中账户：%s", text)
 	}
 	top := resp.Results[0]
-	if top.Name != "示例账户" {
+	if top.Name != "AlphaAccount" {
 		t.Errorf("域名精确匹配应排首位，实际 %s", top.Name)
 	}
-	// 域名精确 100 + 备注 "主力 example.com" 含关键词 20
+	// 域名精确 100 + 备注 "主账号 example.com" 含关键词 20
 	want := scoreZoneExact + scoreNotePartial
 	if top.Score != want {
 		t.Errorf("应为 %d 分（域名 100 + 备注 20），实际 %d", want, top.Score)
@@ -190,11 +190,11 @@ func TestFindAccountZoneExact(t *testing.T) {
 // 单个账户内多个域名命中时只按最高档计分，不重复累加
 func TestFindAccountZoneScoresOncePerAccount(t *testing.T) {
 	s := newFindAccountServer(t)
-	// 示例账户 同时持有 example.com（精确）与 www.example.com（后缀），
+	// AlphaAccount 同时持有 example.com（精确）与 www.example.com（后缀），
 	// 域名维度只应计最高档 100 一次，而不是 100+70
 	resp, _ := findAccount(t, s, map[string]any{"keyword": "example.com"})
 	for _, r := range resp.Results {
-		if r.Name != "示例账户" {
+		if r.Name != "AlphaAccount" {
 			continue
 		}
 		zoneReasonCount := 0
@@ -212,7 +212,7 @@ func TestFindAccountZoneScoresOncePerAccount(t *testing.T) {
 		}
 		return
 	}
-	t.Error("未命中 示例账户")
+	t.Error("未命中 AlphaAccount")
 }
 
 // 得分必须严格降序，且精确匹配在包含匹配之前
@@ -223,8 +223,8 @@ func TestFindAccountScoreOrdering(t *testing.T) {
 		t.Fatalf("example.com 应同时命中精确与后缀两类账户：%s", text)
 	}
 
-	// 第一位：示例账户 域名精确 100 + 备注 "主力 example.com" 20 = 120
-	if resp.Results[0].Name != "示例账户" {
+	// 第一位：AlphaAccount 域名精确 100 + 备注 "主账号 example.com" 20 = 120
+	if resp.Results[0].Name != "AlphaAccount" {
 		t.Errorf("精确匹配应排首位，实际 %s", resp.Results[0].Name)
 	}
 	// 第二位：SubdomainOwner 只有 blog.example.com 后缀命中 = 70
@@ -245,18 +245,18 @@ func TestFindAccountScoreOrdering(t *testing.T) {
 // 域名包含（非精确非后缀）得 40；若同时命中其他维度会累加
 func TestFindAccountZonePartial(t *testing.T) {
 	s := newFindAccountServer(t)
-	// "oy.c" 不是任何域名的后缀，但包含在 example.com / www.example.com 里
-	resp, text := findAccount(t, s, map[string]any{"keyword": "oy.c"})
+	// "xample.co" 不是任何域名的后缀，但包含在 example.com / www.example.com 里
+	resp, text := findAccount(t, s, map[string]any{"keyword": "xample.co"})
 	if len(resp.Results) == 0 {
-		t.Fatalf("应命中包含 oy.c 的域名：%s", text)
+		t.Fatalf("应命中包含 xample.co 的域名：%s", text)
 	}
 	found := false
 	for _, r := range resp.Results {
-		if r.Name != "示例账户" {
+		if r.Name != "AlphaAccount" {
 			continue
 		}
 		found = true
-		// 域名维度 40；该账户的 remark "主力 example.com" 也含 oy.c → 备注 20
+		// 域名维度 40；该账户的 remark "主账号 example.com" 也含 xample.co → 备注 20
 		want := scoreZonePartial + scoreNotePartial
 		if r.Score != want {
 			t.Errorf("域名包含 40 + 备注 20 应为 %d 分，实际 %d（reasons=%v）",
@@ -267,7 +267,7 @@ func TestFindAccountZonePartial(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("未命中 示例账户")
+		t.Error("未命中 AlphaAccount")
 	}
 }
 
@@ -290,12 +290,12 @@ func TestFindAccountNameExact(t *testing.T) {
 	}
 }
 
-// 账户名包含得 50；"labras" 同时命中账户名、域名与备注，各维度累加
+// 账户名包含得 50；"sample" 同时命中账户名、域名与备注，各维度累加
 func TestFindAccountNamePartial(t *testing.T) {
 	s := newFindAccountServer(t)
-	resp, text := findAccount(t, s, map[string]any{"keyword": "labras"})
+	resp, text := findAccount(t, s, map[string]any{"keyword": "sample"})
 	if len(resp.Results) < 2 {
-		t.Fatalf("labras 应命中多个账户：%s", text)
+		t.Fatalf("sample 应命中多个账户：%s", text)
 	}
 
 	// Sample2026：名称包含 50 + 域名 sample.org 包含 40 + 备注 "sample.org 主站" 20 = 110
@@ -331,8 +331,8 @@ func TestFindAccountIDExact(t *testing.T) {
 		t.Fatalf("应命中账户：%s", text)
 	}
 	top := resp.Results[0]
-	if top.Name != "示例账户" {
-		t.Errorf("应按 account_id 精确定位到 示例账户，实际 %s", top.Name)
+	if top.Name != "AlphaAccount" {
+		t.Errorf("应按 account_id 精确定位到 AlphaAccount，实际 %s", top.Name)
 	}
 	if top.Score != scoreIDExact {
 		t.Errorf("account_id 精确应为 %d 分，实际 %d", scoreIDExact, top.Score)
@@ -418,8 +418,8 @@ func TestFindAccountNotePartial(t *testing.T) {
 func TestFindAccountScoreAccumulates(t *testing.T) {
 	s := newFindAccountServer(t)
 
-	// "labras" 对 Sample2026：名称包含(50) + 域名包含(40) + 备注(20) = 110
-	resp, _ := findAccount(t, s, map[string]any{"keyword": "labras"})
+	// "sample" 对 Sample2026：名称包含(50) + 域名包含(40) + 备注(20) = 110
+	resp, _ := findAccount(t, s, map[string]any{"keyword": "sample"})
 	var got *findAccountResult
 	for i := range resp.Results {
 		if resp.Results[i].Name == "Sample2026" {
@@ -441,10 +441,10 @@ func TestFindAccountScoreAccumulates(t *testing.T) {
 		}
 	}
 
-	// "example.com" 对 示例账户：域名精确(100) + 备注 "主力 example.com"(20) = 120
+	// "example.com" 对 AlphaAccount：域名精确(100) + 备注 "主账号 example.com"(20) = 120
 	resp2, _ := findAccount(t, s, map[string]any{"keyword": "example.com"})
 	for _, r := range resp2.Results {
-		if r.Name != "示例账户" {
+		if r.Name != "AlphaAccount" {
 			continue
 		}
 		want2 := scoreZoneExact + scoreNotePartial
@@ -453,7 +453,7 @@ func TestFindAccountScoreAccumulates(t *testing.T) {
 		}
 		return
 	}
-	t.Error("未命中 示例账户")
+	t.Error("未命中 AlphaAccount")
 }
 
 // ─── 空关键词与边界 ─────────────────────────────────────
@@ -575,8 +575,8 @@ func TestFindAccountEmptyDatabase(t *testing.T) {
 // 关键词大小写不敏感
 func TestFindAccountCaseInsensitive(t *testing.T) {
 	s := newFindAccountServer(t)
-	lower, _ := findAccount(t, s, map[string]any{"keyword": "exampleaccount"})
-	upper, _ := findAccount(t, s, map[string]any{"keyword": "EXAMPLEACCOUNT"})
+	lower, _ := findAccount(t, s, map[string]any{"keyword": "alphaaccount"})
+	upper, _ := findAccount(t, s, map[string]any{"keyword": "ALPHAACCOUNT"})
 
 	if len(lower.Results) == 0 || len(upper.Results) == 0 {
 		t.Fatal("大小写两种写法都应命中")
@@ -585,7 +585,7 @@ func TestFindAccountCaseInsensitive(t *testing.T) {
 		t.Errorf("大小写不应影响得分：%d vs %d",
 			lower.Results[0].Score, upper.Results[0].Score)
 	}
-	if upper.Keyword != "exampleaccount" {
+	if upper.Keyword != "alphaaccount" {
 		t.Errorf("响应里的 keyword 应归一化为小写：%q", upper.Keyword)
 	}
 }

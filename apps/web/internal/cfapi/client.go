@@ -90,6 +90,16 @@ type Client struct {
 }
 
 // New 创建一个使用默认超时的客户端。
+//
+// 这里刻意**不设置自定义 Transport**：http.Client 的 Transport 留空时会使用
+// http.DefaultTransport，而它由标准库自动读取 HTTP_PROXY / HTTPS_PROXY /
+// NO_PROXY，从而支持企业网络与本地代理（如 Clash 的 127.0.0.1:7890）。
+//
+// 因此「本工具支持 HTTP 代理」不是额外实现的功能，而是继承来的行为。
+// 若将来确有需要自定义 Transport（连接池、TLS 参数等），必须显式复用
+// http.DefaultTransport 的 Proxy 字段（或直接调 http.ProxyFromEnvironment），
+// 否则会**静默**让用户的代理配置失效——那种失效只表现为「连不上 Cloudflare」，
+// 极难联想到是这里改坏的。
 func New() *Client {
 	return &Client{
 		HTTP:       &http.Client{Timeout: defaultTimeout},

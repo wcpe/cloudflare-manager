@@ -14,6 +14,7 @@
     "build:ui": "pnpm --filter @cloudflare-manager/ui build",
     "build:linux": "pnpm build:ui && pnpm --filter @cloudflare-manager/web build:linux",
     "build:mcp": "pnpm --filter cloudflare-manager-mcp build:binaries",
+    "build:release": "pnpm build:ui && node scripts/build-release.mjs",
     "pack:mcp": "pnpm --filter cloudflare-manager-mcp pack",
 
     "lint": "eslint packages/ui/src apps/mcp/bin apps/mcp/scripts",

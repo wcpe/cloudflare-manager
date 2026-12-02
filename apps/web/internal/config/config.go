@@ -37,6 +37,25 @@ type Config struct {
 	// MCPToken 是 /mcp 端点的 Bearer 访问令牌。
 	// 为空时 MCP 端点只接受 Web 会话认证。
 	MCPToken string
+
+	// LocalAddr 是「本机 CLI 复用常驻服务」所用的监听地址。
+	//
+	// 与 Addr 分开而不是复用，是因为二者语义不同：
+	// Addr 是面向浏览器的对外监听（可能是 0.0.0.0 或反代后的地址），
+	// LocalAddr 必须是回环地址——它服务于同一台机器上的 CLI，
+	// 不该因为对外监听改了端口/网卡就让 CLI 找不到服务。
+	LocalAddr string
+
+	// LocalToken 是本机 CLI 访问 /mcp 的专用令牌。
+	//
+	// 与 MCPToken 分离：MCPToken 是给外部自动化客户端用的、需要用户手工配置；
+	// LocalToken 由程序自动生成并落在数据目录，仅本机可达，用完即走。
+	// 为空表示本机令牌功能未启用（例如显式关闭了自动复用）。
+	LocalToken string
+
+	// NoAutoSpawn 为真时，CLI 不复用本机常驻服务，一律直连 Cloudflare。
+	// 注意：CLI 从不启动进程，本开关只控制「是否尝试复用已在跑的 serve」。
+	NoAutoSpawn bool
 }
 
 // 默认值集中在此，便于阅读与测试覆盖。
@@ -46,6 +65,10 @@ const (
 	dbFileName         = "cloudflare.db"
 	usersFileName      = "users.json"
 	dataDirName        = "data"
+
+	// defaultLocalAddr 固定为回环地址：本机服务的唯一用途是给本机 CLI 复用，
+	// 绑到 0.0.0.0 会把一个「免认证即可用」的通道暴露到局域网。
+	defaultLocalAddr = "127.0.0.1:8787"
 )
 
 // Load 从环境变量组装配置。缺失项使用默认值。
@@ -59,6 +82,9 @@ func Load() Config {
 		TrustProxy:  envBool("CF_TRUST_PROXY"),
 		ReadOnly:    envBool("CF_READONLY"),
 		MCPToken:    strings.TrimSpace(os.Getenv("CF_MCP_TOKEN")),
+		LocalAddr:   envOr("CF_LOCAL_ADDR", defaultLocalAddr),
+		LocalToken:  strings.TrimSpace(os.Getenv("CF_LOCAL_TOKEN")),
+		NoAutoSpawn: envBool("CF_NO_AUTOSPAWN"),
 	}
 
 	// 数据目录：显式指定优先，否则取二进制旁的 data/

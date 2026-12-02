@@ -10,6 +10,7 @@ package httpapi
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -110,12 +111,33 @@ func wantsSSE(r *http.Request) bool {
 
 // mcpAuthorized 校验 MCP 访问权限。
 // 优先使用 Bearer token（供自动化客户端），其次复用 Web 会话 Cookie。
+//
+// 还支持一种本机专用凭据（LocalToken）：仅供同一台机器上的 CLI 复用常驻
+// 服务，避免要求用户手工配置 CF_MCP_TOKEN 才能享受「秒回」。
+// 它有三重约束，缺一不可：
+//   - 令牌必须匹配（常量时间比较）；
+//   - 请求必须来自回环地址；
+//   - 服务端必须显式启用了 LocalToken。
+//
+// 第二条是关键：若只校验令牌，一旦服务被部署到 0.0.0.0（默认配置就是这样）
+// 且令牌文件可被外部读到，本机通道就变成了远程后门。要求回环来源后，
+// 即使令牌泄露，攻击者也必须先能连上本机回环端口。
 func (s *Server) mcpAuthorized(c *gin.Context) bool {
 	// Bearer token 方式
-	if s.MCPToken != "" {
-		authHeader := c.Request.Header.Get("Authorization")
-		if strings.HasPrefix(authHeader, "Bearer ") {
-			token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+	authHeader := c.Request.Header.Get("Authorization")
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+
+		// 本机专用令牌：额外要求来源为回环地址
+		if s.LocalToken != "" && constantTimeEqual(token, s.LocalToken) {
+			if isLoopbackRequest(c.Request) {
+				return true
+			}
+			// 令牌对但来源不是本机：不直接放行，但也不立即返回 401，
+			// 继续往下看是否恰好也匹配 MCPToken（两个令牌可能被配成一样）。
+		}
+
+		if s.MCPToken != "" {
 			// 常量时间比较，避免时序侧信道
 			if constantTimeEqual(token, s.MCPToken) {
 				return true
@@ -130,6 +152,24 @@ func (s *Server) mcpAuthorized(c *gin.Context) bool {
 		}
 	}
 	return false
+}
+
+// isLoopbackRequest 判断请求是否来自本机回环地址。
+//
+// 只看 RemoteAddr 而不看 X-Forwarded-For：后者可被客户端任意伪造，
+// 用它判断「是不是本机」等于没有判断。代价是服务若挂在反向代理之后，
+// 本机 CLI 直连回环端口仍然可用（CLI 不经过代理），所以不影响本功能。
+func isLoopbackRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		// RemoteAddr 异常时保守处理：不放行
+		return false
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback()
 }
 
 // constantTimeEqual 以常量时间比较两个字符串。

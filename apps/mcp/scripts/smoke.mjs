@@ -9,9 +9,10 @@
 // 第 4 层刻意不直接跑二进制：用户实际用的是 launcher，只测二进制会漏掉
 // createRequire 解析失败、spawn 参数丢失、退出码没透传这类问题。
 //
-// 关于进程清理：Go 二进制在 mcp 子命令未接线时会忽略参数、按默认模式启动
-// Web 服务并一直监听，所以每次调用都必须连子进程树一起杀掉，
-// 否则脚本跑完会留下一堆占端口的孤儿进程。
+// 关于进程清理：每个探测都设了超时，且超时后连子进程树一起杀掉。
+// 虽然无参数运行现在会打印帮助后立即退出（不再隐式起服务），
+// 但 mcp 子命令是常驻 stdio 服务、会等 stdin 关闭，仍需这道保险。
+// 少了它会留下一堆占端口的孤儿进程。
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -128,9 +129,10 @@ console.log('')
 
 // 这一层只验证「能不能启动」。
 //
-// 无参数运行等价于 `serve`（Go 侧的默认命令），正常情况下它应该打印启动日志后
-// 一直监听，被超时清理掉。所以判据是「产出启动日志」，而不是「有任意输出」——
-// Go 的 panic 也会往 stderr 写东西，把 panic 当成「启动成功」是这一层最容易犯的错。
+// 无参数运行会打印帮助并以 0 退出（不再隐式启动服务），因此正常情况下
+// 进程会很快结束、输出帮助文本。判据是「产生了预期的帮助输出」，
+// 而不是「有任意输出」——Go 的 panic 也会往 stderr 写东西，
+// 把 panic 当成「启动成功」是这一层最容易犯的错。
 const startProbe = await runProbe(binaryPath, [], { timeoutMs: 4000 })
 if (!startProbe.ok) {
   record('二进制可执行', 'FAIL', `无法启动：${startProbe.error}`)
@@ -146,9 +148,16 @@ if (!startProbe.ok) {
   if (crashLine) {
     record('二进制可执行', 'FAIL', `进程崩溃：${crashLine.trim().slice(0, 160)}`)
   } else if (noise.length === 0) {
-    record('二进制可执行', 'FAIL', '启动后没有任何输出（既无启动日志也无错误），无法确认服务正常运行')
+    record('二进制可执行', 'FAIL', '启动后没有任何输出（既无帮助文本也无错误），无法确认二进制可用')
   } else {
-    record('二进制可执行', 'PASS', `已启动并产生输出（${noise.split('\n')[0].slice(0, 120)}）`)
+    // 无参必须打印用法说明：这是「无参显示 help」需求的回归防线。
+    // 若哪天又变回隐式启动服务，这里会立刻失败。
+    const header = startProbe.stdout.trim().split('\n')[0] ?? ''
+    if (!/cloudflare-manager/.test(header) || !/用法/.test(startProbe.stdout)) {
+      record('二进制可执行', 'FAIL', `无参数未打印帮助，首行：${header.slice(0, 160)}`)
+    } else {
+      record('二进制可执行', 'PASS', `无参数打印帮助并退出（退出码 ${startProbe.code}）`)
+    }
   }
 }
 
