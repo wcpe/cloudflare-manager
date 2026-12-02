@@ -215,7 +215,8 @@ func startDaemon(cfg config.Config, stderr io.Writer) error {
 	}
 
 	// 超时：把半启动的进程收掉，不留一个「占着端口但不可用」的僵尸。
-	_ = cmd.Process.Kill()
+	// 用 killProcessTree 连子进程一起清理，否则残留的子进程会继续占端口。
+	_ = killProcessTree(cmd.Process.Pid)
 	return fmt.Errorf("等待服务就绪超时（%s）", startWait)
 }
 
@@ -293,12 +294,16 @@ func runStop(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	proc, err := os.FindProcess(state.PID)
-	if err != nil {
-		fmt.Fprintf(stderr, "查找进程 %d 失败：%v\n", state.PID, err)
-		return 1
-	}
-	if killErr := proc.Kill(); killErr != nil {
+	// 用 killProcessTree 而不是 proc.Kill()：后者只杀直接子进程，
+	// 漏掉的子进程会继续占着端口，导致紧接着的 start 失败。
+	if killErr := killProcessTree(state.PID); killErr != nil {
+		// 进程可能已经自行退出（PID 文件还没更新），这不算法失败。
+		if !processAlive(state.PID) {
+			_ = os.Remove(pidFilePath(cfg.DataDir))
+			_ = os.Remove(lockPath(cfg.DataDir))
+			fmt.Fprintf(stdout, "服务已停止（PID %d 早已退出，已清理记录）。\n", state.PID)
+			return 0
+		}
 		fmt.Fprintf(stderr, "结束进程 %d 失败：%v\n", state.PID, killErr)
 		return 1
 	}
@@ -323,6 +328,17 @@ func runStop(args []string, stdout, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stderr, "已向进程 %d 发出终止信号，但端口仍在监听。\n", state.PID)
+
+	// 兜底回收：端口被本程序的其他残留实例占着时清掉它们。
+	//
+	// 按「进程名必须匹配自身可执行文件名」过滤，绝不按端口盲杀——
+	// 端口可能被完全无关的程序占用，盲杀等于误伤用户的其他服务。
+	if reaped := reapPortListeners(cfg.Port, selfExeBaseName()); len(reaped) > 0 {
+		fmt.Fprintf(stderr, "已回收占用端口 %d 的本程序残留进程：%v\n", cfg.Port, reaped)
+		_ = os.Remove(pidFilePath(cfg.DataDir))
+		_ = os.Remove(lockPath(cfg.DataDir))
+		return 0
+	}
 	return 1
 }
 
