@@ -159,10 +159,17 @@ pnpm verify           # 逐账户检查 token、权限、可访问域名
 ```bash
 pnpm install          # 首次需要，安装前端依赖
 pnpm build            # 构建前端 + 编译 Go
-./cloudflare-manager serve         # Windows: 用 cloudflare-manager.exe
+
+./cloudflare-manager start     # 后台启动，不占用终端
+./cloudflare-manager status    # 查看状态
+./cloudflare-manager stop      # 停止
 ```
 
-> 不带任何子命令运行会打印帮助，**不会**启动服务——启动必须显式写 `serve`。
+> 不带任何子命令运行会打印帮助，**不会**启动服务。
+> 需要看实时日志、或交给 systemd 托管时用前台模式：`./cloudflare-manager serve`。
+
+`start` 会把日志写到数据目录下的 `serve.log`，PID 记录在同目录的 `serve.pid`；
+`stop` 依据该 PID 文件定位进程，不会按端口误杀其它程序。
 
 打开 `http://127.0.0.1:8787`。**首次启动会在日志打印一次初始密码**：
 
@@ -292,7 +299,10 @@ CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 | 命令 | 作用 |
 |---|---|
 | `cfm` | 显示帮助（不带子命令时不会启动服务） |
-| `cfm serve` | 启动 Web 面板 + `/mcp` 端点 |
+| `cfm start` | **在后台启动**服务，不占用当前终端 |
+| `cfm stop` | 停止后台服务 |
+| `cfm status` | 查看后台服务状态（地址、PID、启动时间、日志位置） |
+| `cfm serve` | 在前台启动（日志直接打终端，适合调试或交给 systemd） |
 | `cfm mcp` | MCP stdio 服务，供本地客户端当子进程启动 |
 | `cfm accounts` | 列出本机账户（token 脱敏） |
 | `cfm tunnels [account]` | 实时查询 Tunnel |
@@ -410,18 +420,19 @@ cf.example.com {
 
 ### CLI 复用常驻服务
 
-如果本机已经有 `cfm serve` 在跑，`cfm tunnels` / `cfm abuse` 会直接复用它的
-连接与缓存，省掉重复加载数据库和重复建连的开销：
+如果本机已经有服务在跑（`cfm start` 或 `cfm serve`），`cfm tunnels` / `cfm abuse`
+会直接复用它的连接与缓存，省掉重复加载数据库和重复建连的开销：
 
 ```bash
-cfm serve            # 一个终端里常驻
-cfm tunnels 我的账户  # 另一个终端里查询，自动复用上面那个服务
+cfm start            # 后台启动
+cfm tunnels 我的账户  # 自动复用上面那个服务
+cfm stop             # 用完停掉
 ```
 
 几点行为约定：
 
 - **CLI 从不启动进程**。服务没在跑就安静直连 Cloudflare，行为与没有这功能时完全一致。
-  需要常驻服务就自己显式执行 `cfm serve`，不会有意外的后台进程。
+  后台进程只能由你显式执行 `cfm start` 创建。
 - 复用失败（令牌失配、端口被别的程序占用等）一律回退直连，只在 stderr 提示一句，
   不影响命令退出码。
 - `--save` 始终直连：它要写快照库，而写库没有对应的 MCP 工具，绕经服务反而更慢。
