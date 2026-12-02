@@ -12,6 +12,15 @@
     "cli"
   ],
   "license": "MIT",
+  "author": "wxys233",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wcpe/cloudflare-manager.git"
+  },
+  "homepage": "https://github.com/wcpe/cloudflare-manager#readme",
+  "bugs": {
+    "url": "https://github.com/wcpe/cloudflare-manager/issues"
+  },
   "bin": {
     "cloudflare-manager-mcp": "bin/cloudflare-manager-mcp.js",
     "cfm": "bin/cloudflare-manager-mcp.js"

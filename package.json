@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Cloudflare 多账户管理工具：MCP 服务 + 可部署的 Web 界面",
+  "license": "MIT",
   "engines": {
     "node": ">=20"
   },
