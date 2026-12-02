@@ -42,6 +42,17 @@ func serve(stderr io.Writer) error {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
+	// 单实例约束：同一份数据目录同时只允许一个服务。
+	//
+	// 拿不到锁就直接返回错误，而不是降级继续启动——
+	// 两个实例会在同一份 SQLite 上互相覆盖快照，
+	// 且巡检告警会重复推送，出问题后极难判断是哪个实例写的。
+	release, lockErr := acquireInstanceLock(cfg.DataDir, cfg.Addr)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer release()
+
 	// 账户存储改用 SQLite，数据文件在 data/ 目录下。
 	// 相比纯文本文件，它支持上百个账户、并发访问与事务回滚。
 	store, err := accounts.Open(cfg.DBPath)

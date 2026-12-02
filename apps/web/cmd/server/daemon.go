@@ -91,6 +91,16 @@ func runStart(stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	// 端口不通但锁被活着的实例持有 → 已有实例跑在别的地址上。
+	//
+	// 必须在起进程之前拦下来：否则会白起一个注定失败的子进程，
+	// 而它的失败信息只能笼统地说「启动后立即退出」。
+	if desc := describeLockHolder(cfg.DataDir, cfg.Addr); desc != "" {
+		fmt.Fprintf(stderr, "已有实例在运行：%s\n", desc)
+		fmt.Fprintf(stderr, "同一份数据目录只允许一个实例，如需重启请先执行：cloudflare-manager stop\n")
+		return 1
+	}
+
 	if err := startDaemon(cfg, stderr); err != nil {
 		fmt.Fprintf(stderr, "启动失败：%v\n日志：%s\n", err, serveLogPath(cfg.DataDir))
 		return 1
@@ -156,9 +166,13 @@ func startDaemon(cfg config.Config, stderr io.Writer) error {
 	for time.Now().Before(deadline) {
 		select {
 		case <-waitDone:
-			// 子进程自己先退了（端口被占、数据库打不开等）。
-			// 不必等满整个超时，直接报错，日志里会有原因。
-			return errors.New("服务启动后立即退出（端口被占用或数据库不可用）")
+			// 子进程自己先退了。最常见的原因是已有实例持锁或端口被占，
+			// 直接读锁文件把真实原因说清楚——只报「启动后立即退出」
+			// 会让用户去查端口，而实际问题可能是另一个实例。
+			if desc := describeLockHolder(cfg.DataDir, cfg.Addr); desc != "" {
+				return fmt.Errorf("%w：%s", errAlreadyRunning, desc)
+			}
+			return errors.New("服务启动后立即退出（端口被占用或数据库不可用），详见日志")
 		default:
 		}
 		if probeLocal(context.Background(), cfg.LocalAddr) {
@@ -223,10 +237,16 @@ func runStop(stdout, stderr io.Writer) int {
 	state, hasPID := readPIDFile(cfg.DataDir)
 
 	if !running {
-		// 没在运行：清掉可能残留的 PID 文件，然后如实汇报
-		if hasPID {
-			_ = os.Remove(pidFilePath(cfg.DataDir))
+		// 没在运行：清掉可能残留的 PID 文件与锁，然后如实汇报。
+		// 锁文件若仍指向活着的实例（跑在别的地址上），交给下面的检查处理，
+		// 不能在这里盲目删除。
+		if desc := describeLockHolder(cfg.DataDir, cfg.Addr); desc != "" {
+			fmt.Fprintf(stderr, "检测到另一个实例仍在运行：%s\n", desc)
+			fmt.Fprintf(stderr, "请按它实际监听的地址停止该实例。\n")
+			return 1
 		}
+		_ = os.Remove(pidFilePath(cfg.DataDir))
+		_ = os.Remove(lockPath(cfg.DataDir))
 		fmt.Fprintln(stdout, "服务未在运行。")
 		return 0
 	}
@@ -251,10 +271,17 @@ func runStop(stdout, stderr io.Writer) int {
 
 	// 等端口真正释放：Kill 返回只代表信号已发出，
 	// 立刻宣告成功会让用户紧接着执行 start 时撞上端口占用。
+	//
+	// 判据只用端口探测，不看 processAlive：Windows 上进程退出后
+	// 在句柄全部关闭前仍可能被查到（僵尸态），拿它判断会误报「仍在运行」，
+	// 而用户真正关心的是「端口能不能重新用」。
 	deadline := time.Now().Add(stopWait)
 	for time.Now().Before(deadline) {
 		if !probeLocal(context.Background(), cfg.LocalAddr) {
 			_ = os.Remove(pidFilePath(cfg.DataDir))
+			// 锁文件由服务进程退出时自行删除；进程被强杀时不会执行 defer，
+			// 这里顺手清掉，否则下一次 start 会误判「已有实例在运行」。
+			_ = os.Remove(lockPath(cfg.DataDir))
 			fmt.Fprintf(stdout, "服务已停止（PID %d）。\n", state.PID)
 			return 0
 		}
