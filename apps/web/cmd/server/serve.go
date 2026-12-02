@@ -27,8 +27,22 @@ import (
 // 初始化认证、启动后台巡检与会话清理、监听信号并优雅关闭。
 // 重构只换了「谁来调用它」，行为一字未改——包括 defer 的先后顺序，
 // 因为那里隐含着「先停巡检、再关数据库」的依赖关系。
-func runServe(stderr io.Writer) int {
-	if err := serve(stderr); err != nil {
+func runServe(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseServiceOptions(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n用法：cloudflare-manager serve %s\n", err, serviceOptsUsage)
+		return 2
+	}
+	cfg := applyServiceOptions(config.Load(), opts)
+
+	// 前台运行时把最终监听地址先讲清楚：用户敲了 --bind lan
+	// 却以为只开本机、或反过来，都是很实际的安全隐患。
+	fmt.Fprintf(stdout, "监听地址：%s\n", cfg.Addr)
+	if !config.IsLoopbackBind(cfg.BindHost) {
+		fmt.Fprintf(stdout, "警告：已绑定非回环地址，局域网/外网可访问；请确保已配置 HTTPS 与强密码。\n")
+	}
+
+	if err := serve(cfg, stderr); err != nil {
 		slog.Error("服务启动失败", "错误", err)
 		return 1
 	}
@@ -36,9 +50,7 @@ func runServe(stderr io.Writer) int {
 }
 
 // serve 是 HTTP 模式的实际实现，返回错误由调用方决定退出码。
-func serve(stderr io.Writer) error {
-	cfg := config.Load()
-
+func serve(cfg config.Config, stderr io.Writer) error {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
@@ -170,8 +182,13 @@ func serve(stderr io.Writer) error {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("服务已启动", "地址", cfg.Addr, "版本", version)
-		if cfg.Addr != "127.0.0.1:8787" {
-			logger.Warn("服务监听在非回环地址，请确保已配置 HTTPS 与强密码")
+		// 绑到非回环地址意味着服务对整个网络开放。本服务代管多个账户的
+		// Cloudflare token，且默认不启用 HTTPS，必须在日志里讲清楚风险，
+		// 否则用户很容易在不知情的情况下把 token 管理面暴露到局域网。
+		if !config.IsLoopbackBind(cfg.BindHost) {
+			logger.Warn("服务监听在非回环地址，局域网/外网均可访问",
+				"绑定", cfg.BindHost,
+				"提示", "请确保已配置 HTTPS 与强密码；仅本机使用请设 --bind localhost")
 		}
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err

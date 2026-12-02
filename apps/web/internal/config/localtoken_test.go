@@ -144,15 +144,28 @@ func TestLoadOrCreateLocalTokenConcurrent(t *testing.T) {
 	}
 }
 
-// 环境变量应覆盖默认的本机地址与复用开关。
+// 环境变量应覆盖端口与绑定地址，并正确派生出监听地址与探测地址。
 func TestLoadLocalSettingsFromEnv(t *testing.T) {
-	t.Setenv("CF_LOCAL_ADDR", "127.0.0.1:9999")
+	t.Setenv("CF_WEB_ADDR", "")
+	t.Setenv("CF_PORT", "9999")
+	t.Setenv("CF_BIND", "lan")
 	t.Setenv("CF_LOCAL_TOKEN", "env-token")
 	t.Setenv("CF_NO_AUTOSPAWN", "1")
 
 	cfg := Load()
+	if cfg.Port != 9999 {
+		t.Errorf("Port 未从环境变量读取：%d", cfg.Port)
+	}
+	if cfg.BindHost != "0.0.0.0" {
+		t.Errorf("BindHost 应把 lan 归一化成 0.0.0.0，实际 %q", cfg.BindHost)
+	}
+	// 绑 0.0.0.0 时实际监听地址是 0.0.0.0:9999，
+	// 但 CLI 必须用回环地址去连（0.0.0.0 不是有效目标）。
+	if cfg.Addr != "0.0.0.0:9999" {
+		t.Errorf("Addr 不符：%q", cfg.Addr)
+	}
 	if cfg.LocalAddr != "127.0.0.1:9999" {
-		t.Errorf("LocalAddr 未从环境变量读取：%q", cfg.LocalAddr)
+		t.Errorf("LocalAddr 应回落到回环地址：%q", cfg.LocalAddr)
 	}
 	if cfg.LocalToken != "env-token" {
 		t.Errorf("LocalToken 未从环境变量读取：%q", cfg.LocalToken)
@@ -162,19 +175,101 @@ func TestLoadLocalSettingsFromEnv(t *testing.T) {
 	}
 }
 
-// 未设置环境变量时，本机地址必须是回环地址。
-//
-// 不能沿用 CF_WEB_ADDR 的 0.0.0.0 默认值：那会把一个
-// 「令牌即可用」的通道暴露到局域网。
-func TestLoadLocalAddrDefaultsToLoopback(t *testing.T) {
-	t.Setenv("CF_LOCAL_ADDR", "")
-	t.Setenv("CF_WEB_ADDR", "0.0.0.0:8787")
+// 默认必须只绑定回环地址：本服务代管多个账户的 token，
+// 默认开放到局域网属于严重的安全默认值错误。
+func TestLoadDefaultsToLoopback(t *testing.T) {
+	for _, k := range []string{"CF_WEB_ADDR", "CF_PORT", "CF_BIND"} {
+		t.Setenv(k, "")
+	}
 
 	cfg := Load()
-	if cfg.LocalAddr != "127.0.0.1:8787" {
-		t.Errorf("本机地址应默认为回环地址，实际 %q", cfg.LocalAddr)
+	if cfg.BindHost != "127.0.0.1" {
+		t.Errorf("默认绑定应为 127.0.0.1，实际 %q", cfg.BindHost)
 	}
-	if strings.HasPrefix(cfg.LocalAddr, "0.0.0.0") {
-		t.Error("本机地址绝不能默认绑到 0.0.0.0")
+	if cfg.Port != DefaultPort {
+		t.Errorf("默认端口应为 %d，实际 %d", DefaultPort, cfg.Port)
+	}
+	if !IsLoopbackBind(cfg.BindHost) {
+		t.Error("默认绑定必须被判定为回环")
+	}
+}
+
+// CF_WEB_ADDR 在未单独指定 CF_PORT/CF_BIND 时生效，保证既有配置不被破坏。
+func TestLoadWebAddrWorksAlone(t *testing.T) {
+	t.Setenv("CF_WEB_ADDR", "10.0.0.5:7000")
+	t.Setenv("CF_PORT", "")
+	t.Setenv("CF_BIND", "")
+
+	cfg := Load()
+	if cfg.Addr != "10.0.0.5:7000" {
+		t.Errorf("CF_WEB_ADDR 应生效，实际 %q", cfg.Addr)
+	}
+}
+
+// 显式设置 CF_PORT/CF_BIND 时覆盖 CF_WEB_ADDR：它们更具体，
+// 让用户能「沿用地址、只改端口」而不必重写完整地址。
+func TestExplicitPortAndBindOverrideWebAddr(t *testing.T) {
+	t.Setenv("CF_WEB_ADDR", "10.0.0.5:7000")
+	t.Setenv("CF_PORT", "9999")
+	t.Setenv("CF_BIND", "lan")
+
+	cfg := Load()
+	if cfg.Addr != "0.0.0.0:9999" {
+		t.Errorf("显式的 CF_PORT/CF_BIND 应覆盖 CF_WEB_ADDR，实际 %q", cfg.Addr)
+	}
+}
+
+// 只改端口时，绑定地址应沿用 CF_WEB_ADDR 里的主机。
+func TestOnlyPortOverridesKeepsHost(t *testing.T) {
+	t.Setenv("CF_WEB_ADDR", "10.0.0.5:7000")
+	t.Setenv("CF_PORT", "9999")
+	t.Setenv("CF_BIND", "")
+
+	cfg := Load()
+	if cfg.Addr != "10.0.0.5:9999" {
+		t.Errorf("应沿用主机只改端口，实际 %q", cfg.Addr)
+	}
+}
+
+// 绑定值归一化与探测地址推导。
+func TestBindHostHelpers(t *testing.T) {
+	binds := map[string]string{
+		"":          "127.0.0.1",
+		"localhost": "127.0.0.1",
+		"local":     "127.0.0.1",
+		"LAN":       "0.0.0.0",
+		"all":       "0.0.0.0",
+		"192.168.1.10": "192.168.1.10",
+	}
+	for in, want := range binds {
+		if got := NormalizeBindHost(in); got != want {
+			t.Errorf("NormalizeBindHost(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+
+	probes := map[string]string{
+		"0.0.0.0":      "127.0.0.1",
+		"":             "127.0.0.1",
+		"::":           "::1",
+		"192.168.1.10": "192.168.1.10",
+		"127.0.0.1":    "127.0.0.1",
+	}
+	for in, want := range probes {
+		if got := ProbeHost(in); got != want {
+			t.Errorf("ProbeHost(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+
+	loopbacks := map[string]bool{
+		"127.0.0.1": true,
+		"::1":       true,
+		"127.0.0.5": true,
+		"0.0.0.0":   false,
+		"192.168.1.10": false,
+	}
+	for in, want := range loopbacks {
+		if got := IsLoopbackBind(in); got != want {
+			t.Errorf("IsLoopbackBind(%q) = %v，期望 %v", in, got, want)
+		}
 	}
 }

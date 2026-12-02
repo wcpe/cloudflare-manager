@@ -32,10 +32,10 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, `cloudflare-manager — Cloudflare 多账户管理器
 
 用法：
-  cloudflare-manager start             在后台启动 HTTP 服务（不占用当前终端）
-  cloudflare-manager stop              停止后台服务
-  cloudflare-manager status            查看后台服务状态
-  cloudflare-manager serve             在前台启动 HTTP 服务（日志直接打到终端）
+  cloudflare-manager start  [--port N] [--bind localhost|lan|IP]   后台启动，不占用终端
+  cloudflare-manager stop   [--port N] [--bind ...]                停止后台服务
+  cloudflare-manager status [--port N] [--bind ...]                查看后台状态
+  cloudflare-manager serve  [--port N] [--bind ...]                前台启动（日志打终端）
   cloudflare-manager mcp                MCP stdio 服务（stdin/stdout 上收发 JSON-RPC）
   cloudflare-manager accounts           列出本机配置的账户（token 已脱敏）
   cloudflare-manager tunnels [account] [--save]  列出 Tunnel；只有一个账户时可省略 account
@@ -44,10 +44,20 @@ func printUsage(w io.Writer) {
   cloudflare-manager help               显示本说明（也可用 --help / -h）
 
   不带任何参数时显示本说明。
-  日常用 start/stop/status 管理后台服务；serve 用于前台调试或交给 systemd 托管。
+  同一份数据目录同时只允许一个服务实例，重复 start 会被拒绝。
+
+监听选项（start / serve）：
+  --port N          监听端口，默认 8787
+  --bind 值         绑定地址，决定谁能访问：
+                      localhost   仅本机（默认）
+                      lan         所有网卡，局域网可访问
+                      IP          只监听该网卡，如 192.168.1.10
+                    绑到非回环地址会暴露 Web 面板，请务必配置 HTTPS 与强密码。
 
 环境变量：
-  CF_WEB_ADDR       HTTP 监听地址，默认 %s
+  CF_WEB_ADDR       HTTP 监听地址（完整 host:port），优先于 CF_PORT/CF_BIND
+  CF_PORT           监听端口，默认 %d
+  CF_BIND           绑定地址，默认 %s（仅本机）；可设 lan 开放局域网
   CF_DATA_DIR       数据目录。默认是用户级应用数据目录：
                        Windows      %s
                        Linux/macOS  %s
@@ -82,7 +92,8 @@ HTTP 代理（仅影响访问 Cloudflare API 的出站请求，不影响本地�
   - start 会把服务日志写到数据目录下的 serve.log，PID 记录在同目录的 serve.pid。
   - 只有显式执行 start 才会创建后台进程；stop 依据 serve.pid 定位并结束它。
 `,
-		config.DefaultAddr(),
+		config.DefaultPort,
+		config.DefaultBindHost,
 		config.DefaultDataDirForOS("windows"),
 		config.DefaultDataDirForOS("unix"),
 		cfg.DataDir,

@@ -149,21 +149,44 @@ func TestRunAbuseTooManyArgs(t *testing.T) {
 //
 // 静默忽略最典型的危害：`serve --port 9000` 按默认端口启动，
 // 用户以为换端口了，排查半天。
+//
+// 参数校验分两类：服务类命令接受 --port/--bind，非法值由它们自己的
+// 解析器报「未知选项」；其余命令完全不带参数，报「不接受额外参数」。
+// 两类都必须以退出码 2 拒绝，且 stdout 保持干净。
 func TestRunRejectsExtraArgs(t *testing.T) {
-	for _, command := range []string{"serve", "start", "stop", "status", "mcp", "stdio", "accounts", "version", "help", "--version", "-h"} {
-		t.Run(command, func(t *testing.T) {
+	cases := []struct {
+		command string
+		wantMsg string
+	}{
+		// 服务类命令：有自己的选项解析器，报未知选项
+		{"serve", "未知选项"},
+		{"start", "未知选项"},
+		{"stop", "未知选项"},
+		{"status", "未知选项"},
+		// 完全不接受参数的命令
+		{"mcp", "不接受额外参数"},
+		{"stdio", "不接受额外参数"},
+		{"accounts", "不接受额外参数"},
+		{"version", "不接受额外参数"},
+		{"help", "不接受额外参数"},
+		{"--version", "不接受额外参数"},
+		{"-h", "不接受额外参数"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.command, func(t *testing.T) {
 			testEnv(t)
-			code, stdout, stderr := runCLI(t, command, "unexpected")
+			code, stdout, stderr := runCLI(t, c.command, "unexpected")
 
 			if code != 2 {
-				t.Fatalf("%s 带多余参数应返回用法错误码 2，实际 %d", command, code)
+				t.Fatalf("%s 带多余参数应返回用法错误码 2，实际 %d", c.command, code)
 			}
-			if !strings.Contains(stderr, "不接受额外参数") {
-				t.Errorf("%s 的 stderr 应说明不接受额外参数：%s", command, stderr)
+			if !strings.Contains(stderr, c.wantMsg) {
+				t.Errorf("%s 的 stderr 应包含 %q：%s", c.command, c.wantMsg, stderr)
 			}
 			// 用法说明写 stderr，stdout 保持干净
 			if strings.TrimSpace(stdout) != "" {
-				t.Errorf("%s 用法错误时不应往 stdout 写东西：%q", command, stdout)
+				t.Errorf("%s 用法错误时不应往 stdout 写东西：%q", c.command, stdout)
 			}
 		})
 	}

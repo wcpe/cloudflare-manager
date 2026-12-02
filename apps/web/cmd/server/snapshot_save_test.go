@@ -203,7 +203,7 @@ func TestParseCLIFlags(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			pos, save, err := parseCLIFlags(c.args)
+			pos, save, _, err := parseCLIFlags(c.args)
 			if c.wantError && err == nil {
 				t.Errorf("%v 应报未知选项错误", c.args)
 			}

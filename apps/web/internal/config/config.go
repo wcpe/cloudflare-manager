@@ -2,6 +2,7 @@
 package config
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -38,13 +39,26 @@ type Config struct {
 	// 为空时 MCP 端点只接受 Web 会话认证。
 	MCPToken string
 
-	// LocalAddr 是「本机 CLI 复用常驻服务」所用的监听地址。
+	// LocalAddr 是「本机 CLI 复用常驻服务」所用的探测地址。
 	//
 	// 与 Addr 分开而不是复用，是因为二者语义不同：
-	// Addr 是面向浏览器的对外监听（可能是 0.0.0.0 或反代后的地址），
-	// LocalAddr 必须是回环地址——它服务于同一台机器上的 CLI，
-	// 不该因为对外监听改了端口/网卡就让 CLI 找不到服务。
+	// Addr 是实际的监听地址（可能绑 0.0.0.0 对外提供服务），
+	// LocalAddr 是同一台机器上的 CLI 去连它时该用的地址——
+	// 服务绑 0.0.0.0 时 CLI 应当连 127.0.0.1，而不是连 0.0.0.0。
+	// 由 BindHost 与 Port 推导，不再单独配置，避免两者不一致。
 	LocalAddr string
+
+	// Port 是监听端口。
+	Port int
+
+	// BindHost 是监听绑定的主机地址。
+	//
+	// 取值决定谁能访问：
+	//   - 127.0.0.1 / ::1        仅本机（默认，最安全）
+	//   - 0.0.0.0 / ::           所有网卡（含局域网；这里的服务代管多个
+	//                            Cloudflare token，暴露到局域网需谨慎）
+	//   - 具体 IP（如 192.168.1.10）只监听该网卡
+	BindHost string
 
 	// LocalToken 是本机 CLI 访问 /mcp 的专用令牌。
 	//
@@ -60,21 +74,25 @@ type Config struct {
 
 // 默认值集中在此，便于阅读与测试覆盖。
 const (
-	defaultAddr        = "0.0.0.0:8787"
 	defaultSessionDays = 7
 	dbFileName         = "cloudflare.db"
 	usersFileName      = "users.json"
 	dataDirName        = "data"
 
-	// defaultLocalAddr 固定为回环地址：本机服务的唯一用途是给本机 CLI 复用，
-	// 绑到 0.0.0.0 会把一个「免认证即可用」的通道暴露到局域网。
-	defaultLocalAddr = "127.0.0.1:8787"
+	// DefaultPort 是默认监听端口。
+	DefaultPort = 8787
+
+	// DefaultBindHost 默认为回环地址。
+	//
+	// 不默认 0.0.0.0：本服务代管多个账户的 Cloudflare token，
+	// 且默认没有配置 HTTPS，绑到所有网卡等于把它们暴露给整个局域网。
+	// 需要局域网访问时由用户显式指定 --bind lan。
+	DefaultBindHost = "127.0.0.1"
 )
 
 // Load 从环境变量组装配置。缺失项使用默认值。
 func Load() Config {
 	cfg := Config{
-		Addr:        envOr("CF_WEB_ADDR", defaultAddr),
 		DataDir:     os.Getenv("CF_DATA_DIR"),
 		DBPath:      os.Getenv("CF_DB_PATH"),
 		UsersFile:   os.Getenv("CF_USERS_FILE"),
@@ -82,10 +100,52 @@ func Load() Config {
 		TrustProxy:  envBool("CF_TRUST_PROXY"),
 		ReadOnly:    envBool("CF_READONLY"),
 		MCPToken:    strings.TrimSpace(os.Getenv("CF_MCP_TOKEN")),
-		LocalAddr:   envOr("CF_LOCAL_ADDR", defaultLocalAddr),
 		LocalToken:  strings.TrimSpace(os.Getenv("CF_LOCAL_TOKEN")),
 		NoAutoSpawn: envBool("CF_NO_AUTOSPAWN"),
 	}
+
+	// 监听地址的三种来源，优先级从高到低：
+	//   CF_WEB_ADDR（完整 host:port，兼容旧配置）
+	//   CF_PORT + CF_BIND（分开配置，更直观；单独设其中一项时只覆盖那一项）
+	//   内置默认值
+	// 统一解析成 BindHost + Port，再据此推导实际监听地址与 CLI 探测地址，
+	// 避免这三者各算一次而不一致。
+	bindHost, port := DefaultBindHost, DefaultPort
+
+	webAddr := strings.TrimSpace(os.Getenv("CF_WEB_ADDR"))
+	webHost, webPort, webOK := "", 0, false
+	if webAddr != "" {
+		if h, p, err := net.SplitHostPort(webAddr); err == nil {
+			webHost = h
+			webOK = true
+			// 端口解析失败就保留默认值：地址里带非数字端口属于配置错误，
+			// 但没必要在这里中断启动，后续监听会给出更明确的报错。
+			if n, convErr := strconv.Atoi(p); convErr == nil && n > 0 && n <= 65535 {
+				webPort = n
+			}
+		}
+	}
+	if webOK {
+		bindHost, port = webHost, webPort
+	}
+
+	// CF_BIND / CF_PORT 作为更细粒度的覆盖：显式设置时才生效。
+	// 这样既保留 CF_WEB_ADDR 的兼容性，又允许「只改端口、地址沿用」。
+	if raw := strings.TrimSpace(os.Getenv("CF_BIND")); raw != "" {
+		bindHost = NormalizeBindHost(raw)
+	}
+	if raw := strings.TrimSpace(os.Getenv("CF_PORT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 65535 {
+			port = n
+		}
+	}
+
+	cfg.BindHost = bindHost
+	cfg.Port = port
+	cfg.Addr = net.JoinHostPort(bindHost, strconv.Itoa(port))
+	// CLI 探测地址：绑 0.0.0.0/:: 时用回环地址去连，
+	// 否则直接用绑定的那个地址。
+	cfg.LocalAddr = net.JoinHostPort(ProbeHost(bindHost), strconv.Itoa(port))
 
 	// 数据目录：显式指定优先，否则取二进制旁的 data/
 	if cfg.DataDir == "" {
@@ -117,7 +177,62 @@ func Load() Config {
 //
 // 导出是为了让帮助文本与真实默认值同源：曾经 help 里硬编码过这个字符串，
 // 改默认值后帮助就骗人了。
-func DefaultAddr() string { return defaultAddr }
+func DefaultAddr() string {
+	return net.JoinHostPort(DefaultBindHost, strconv.Itoa(DefaultPort))
+}
+
+// NormalizeBindHost 把用户写的绑定值归一化成可用的主机地址。
+//
+// 直接让人写 IP 不友好，因此支持几个语义化预设：
+//
+//	localhost / local / 空 → 127.0.0.1（仅本机）
+//	lan / all              → 0.0.0.0（所有网卡，含局域网）
+//	其它值                 → 视为具体 IP 或主机名，原样返回
+//
+// 这个函数只做归一化，不做校验——非法值最终会由监听时自然报错，
+// 那时候的错误信息（如 cannot assign requested address）已经足够定位。
+func NormalizeBindHost(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "localhost", "local", "loopback":
+		return "127.0.0.1"
+	case "lan", "all", "any", "public":
+		return "0.0.0.0"
+	default:
+		return strings.TrimSpace(raw)
+	}
+}
+
+// ProbeHost 返回「本机进程连这个监听地址时应该用哪个主机」。
+//
+// 绑 0.0.0.0 或 :: 时不能拿它本身去连（0.0.0.0 不是有效目标地址），
+// 必须换成回环地址。绑具体网卡 IP 时就照该 IP 连。
+func ProbeHost(bindHost string) string {
+	switch bindHost {
+	case "", "0.0.0.0":
+		return "127.0.0.1"
+	case "::", "[::]":
+		return "::1"
+	default:
+		return bindHost
+	}
+}
+
+// IsLoopbackBind 判断该绑定是否只对本机开放。
+//
+// 用于启动时给出恰当的安全提示：绑到非回环地址意味着
+// 服务（连同它代管的账户 token）对整个网络可见。
+func IsLoopbackBind(bindHost string) bool {
+	switch bindHost {
+	case "127.0.0.1", "::1", "localhost", "":
+		return true
+	default:
+		// 其余 127.0.0.0/8 地址同样属于回环
+		if ip := net.ParseIP(bindHost); ip != nil && ip.IsLoopback() {
+			return true
+		}
+		return false
+	}
+}
 
 // DefaultDataDirForOS 返回指定平台的数据目录默认值，仅用于帮助文本展示。
 //

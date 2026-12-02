@@ -20,9 +20,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,23 +83,31 @@ func isTestBinary(exe string) bool {
 // runStart 实现 `cfm start`：在后台启动服务。
 //
 // 与其他子命令一样返回退出码而不是直接退出，便于测试分发逻辑。
-func runStart(stdout, stderr io.Writer) int {
-	cfg := config.Load()
+func runStart(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseServiceOptions(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n用法：cloudflare-manager start %s\n", err, serviceOptsUsage)
+		return 2
+	}
+	cfg := applyServiceOptions(config.Load(), opts)
 
 	// 已在运行就不重复启动：重复启动会因端口占用而失败，
 	// 但错误信息远不如直接说「已经在跑」清楚。
 	if probeLocal(context.Background(), cfg.LocalAddr) {
-		fmt.Fprintf(stdout, "服务已在运行：http://%s\n", cfg.LocalAddr)
+		fmt.Fprintf(stdout, "服务已在运行：http://%s\n", cfg.Addr)
 		return 0
 	}
 
-	// 端口不通但锁被活着的实例持有 → 已有实例跑在别的地址上。
+	// 端口不通但锁被活着的实例持有 → 已有实例跑在别的端口/网卡上。
 	//
 	// 必须在起进程之前拦下来：否则会白起一个注定失败的子进程，
 	// 而它的失败信息只能笼统地说「启动后立即退出」。
-	if desc := describeLockHolder(cfg.DataDir, cfg.Addr); desc != "" {
-		fmt.Fprintf(stderr, "已有实例在运行：%s\n", desc)
-		fmt.Fprintf(stderr, "同一份数据目录只允许一个实例，如需重启请先执行：cloudflare-manager stop\n")
+	if holder, alive := lockIsHeldByLiveInstance(cfg.DataDir); alive {
+		fmt.Fprintf(stderr, "已有实例在运行：PID %d，监听 %s\n", holder.PID, holder.Addr)
+		if holder.Addr != cfg.Addr {
+			fmt.Fprintf(stderr, "本次要求的是 %s。同一份数据目录只允许一个实例，\n", cfg.Addr)
+			fmt.Fprintf(stderr, "如需改端口请先执行：cloudflare-manager stop\n")
+		}
 		return 1
 	}
 
@@ -107,10 +117,21 @@ func runStart(stdout, stderr io.Writer) int {
 	}
 
 	// 启动成功后再探测一次，把地址打给用户——省一次手动确认
-	fmt.Fprintf(stdout, "服务已在后台启动：http://%s\n", cfg.LocalAddr)
+	fmt.Fprintf(stdout, "服务已在后台启动：http://%s\n", displayAddr(cfg))
 	fmt.Fprintf(stdout, "日志：%s\n", serveLogPath(cfg.DataDir))
 	fmt.Fprintf(stdout, "停止：cloudflare-manager stop\n")
 	return 0
+}
+
+// displayAddr 返回适合展示给用户的访问地址。
+//
+// 绑 0.0.0.0 时不能显示 http://0.0.0.0:8787 —— 那个地址浏览器连不上。
+// 这种情况提示用回环地址访问，并说明它还同时接受来自其他网卡的连接。
+func displayAddr(cfg config.Config) string {
+	if config.IsLoopbackBind(cfg.BindHost) {
+		return cfg.Addr
+	}
+	return cfg.LocalAddr + "（同时监听 " + cfg.BindHost + "，局域网可访问）"
 }
 
 // startDaemon 拉起一个后台 serve 进程并等待它就绪。
@@ -140,9 +161,16 @@ func startDaemon(cfg config.Config, stderr io.Writer) error {
 	cmd := exec.Command(exe, "serve")
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	// 让子进程监听回环地址：后台实例只服务于本机访问，
-	// 绑 0.0.0.0 会把一个代管多个账户 token 的服务暴露到局域网。
-	cmd.Env = append(os.Environ(), "CF_WEB_ADDR="+cfg.LocalAddr)
+	// 把本次解析出的监听地址传给子进程。
+	//
+	// 必须显式传：子进程会重新 Load 配置，若不传它就只看到环境变量里的值，
+	// 用户在命令行上写的 --port / --bind 会丢失——表现为「明明指定了端口，
+	// 起来的还是 8787」。
+	cmd.Env = append(os.Environ(),
+		"CF_WEB_ADDR="+cfg.Addr,
+		"CF_PORT="+strconv.Itoa(cfg.Port),
+		"CF_BIND="+cfg.BindHost,
+	)
 	// 脱离当前终端会话，父进程退出后继续存活。
 	detachProcess(cmd)
 
@@ -168,7 +196,7 @@ func startDaemon(cfg config.Config, stderr io.Writer) error {
 		case <-waitDone:
 			// 子进程自己先退了。最常见的原因是已有实例持锁或端口被占，
 			// 直接读锁文件把真实原因说清楚——只报「启动后立即退出」
-			// 会让用户去查端口，而实际问题可能是另一个实例。
+			// 会让用户去查端口，而实际问题可能是另一个端口上的实例。
 			if desc := describeLockHolder(cfg.DataDir, cfg.Addr); desc != "" {
 				return fmt.Errorf("%w：%s", errAlreadyRunning, desc)
 			}
@@ -230,19 +258,25 @@ func readPIDFile(dataDir string) (daemonState, bool) {
 // 定位进程靠 PID 文件，但**先探测端口**再动手：
 // 若服务根本没在跑，PID 文件就是陈旧的，此时只清理文件、不杀任何进程，
 // 避免 PID 已被系统复用给别的程序时误杀。
-func runStop(stdout, stderr io.Writer) int {
-	cfg := config.Load()
+func runStop(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseServiceOptions(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n用法：cloudflare-manager stop %s\n", err, serviceOptsUsage)
+		return 2
+	}
+	cfg := applyServiceOptions(config.Load(), opts)
 
 	running := probeLocal(context.Background(), cfg.LocalAddr)
 	state, hasPID := readPIDFile(cfg.DataDir)
 
 	if !running {
 		// 没在运行：清掉可能残留的 PID 文件与锁，然后如实汇报。
-		// 锁文件若仍指向活着的实例（跑在别的地址上），交给下面的检查处理，
-		// 不能在这里盲目删除。
-		if desc := describeLockHolder(cfg.DataDir, cfg.Addr); desc != "" {
-			fmt.Fprintf(stderr, "检测到另一个实例仍在运行：%s\n", desc)
-			fmt.Fprintf(stderr, "请按它实际监听的地址停止该实例。\n")
+		// 锁指向的进程也可能还活着（例如它绑的是另一个地址）——
+		// 那种情况交给下面的锁检查处理，不能在这里盲目删除。
+		if holder, alive := lockIsHeldByLiveInstance(cfg.DataDir); alive {
+			fmt.Fprintf(stderr, "检测到另一个实例仍在运行：PID %d，监听 %s\n", holder.PID, holder.Addr)
+			fmt.Fprintf(stderr, "请按它实际监听的地址停止，例如：cloudflare-manager stop --port %s\n",
+				portOf(holder.Addr))
 			return 1
 		}
 		_ = os.Remove(pidFilePath(cfg.DataDir))
@@ -295,13 +329,36 @@ func runStop(stdout, stderr io.Writer) int {
 // stopWait 是等待端口释放的上限。
 const stopWait = 10 * time.Second
 
+// portOf 从 host:port 里取出端口部分，取不到时原样返回。
+//
+// 用于把「另一个实例监听的地址」翻译成一条可直接复制执行的 stop 命令。
+func portOf(addr string) string {
+	if _, port, err := net.SplitHostPort(addr); err == nil {
+		return port
+	}
+	return addr
+}
+
 // runStatus 实现 `cfm status`：查看后台服务状态。
-func runStatus(stdout, stderr io.Writer) int {
-	cfg := config.Load()
+func runStatus(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseServiceOptions(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n用法：cloudflare-manager status %s\n", err, serviceOptsUsage)
+		return 2
+	}
+	cfg := applyServiceOptions(config.Load(), opts)
 
 	if probeLocal(context.Background(), cfg.LocalAddr) {
 		fmt.Fprintf(stdout, "运行中\n")
-		fmt.Fprintf(stdout, "  地址：%s\n", cfg.LocalAddr)
+		fmt.Fprintf(stdout, "  监听：%s\n", cfg.Addr)
+		// 非回环绑定时额外说明可访问范围：用户最关心的就是
+		// 「局域网里能不能连上」，只给一个 0.0.0.0 等于没说。
+		if !config.IsLoopbackBind(cfg.BindHost) {
+			fmt.Fprintf(stdout, "  访问：本机 http://%s；其它设备 http://<本机IP>:%d\n",
+				cfg.LocalAddr, cfg.Port)
+		} else {
+			fmt.Fprintf(stdout, "  访问：仅本机 http://%s\n", cfg.LocalAddr)
+		}
 		if state, ok := readPIDFile(cfg.DataDir); ok {
 			fmt.Fprintf(stdout, "  PID：%d\n", state.PID)
 			if state.StartedAt != "" {

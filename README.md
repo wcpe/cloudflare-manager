@@ -301,7 +301,7 @@ CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 | `cfm` | 显示帮助（不带子命令时不会启动服务） |
 | `cfm start` | **在后台启动**服务，不占用当前终端 |
 | `cfm stop` | 停止后台服务 |
-| `cfm status` | 查看后台服务状态（地址、PID、启动时间、日志位置） |
+| `cfm status` | 查看后台服务状态（监听地址、PID、启动时间、日志位置） |
 | `cfm serve` | 在前台启动（日志直接打终端，适合调试或交给 systemd） |
 | `cfm mcp` | MCP stdio 服务，供本地客户端当子进程启动 |
 | `cfm accounts` | 列出本机账户（token 脱敏） |
@@ -309,6 +309,29 @@ CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 | `cfm abuse [account]` | 实时查询滥用举报 |
 | `cfm tunnels [account] --save` | 查询后把该账户快照写入数据库，供 `cf_mgr_*` 工具读取 |
 | `cfm version` | 打印版本号 |
+
+`start` / `stop` / `status` / `serve` 都接受两个监听选项：
+
+| 选项 | 说明 |
+|---|---|
+| `--port N` | 监听端口，默认 `8787` |
+| `--bind localhost` | **仅本机**可访问（默认，最安全） |
+| `--bind lan` | 所有网卡，局域网内其它设备可访问 |
+| `--bind 192.168.1.10` | 只监听指定网卡 |
+
+```bash
+cfm start                              # 后台启动，仅本机
+cfm start --port 9000                  # 换端口
+cfm start --port 9000 --bind lan       # 换端口 + 开放局域网
+cfm status --port 9000                 # 查该端口上的实例
+cfm stop --port 9000                   # 停该端口上的实例
+```
+
+> **同一份数据目录同时只允许一个服务实例。** 重复 `start` 会被拒绝并给出
+> 已在运行的 PID 与地址；要改端口请先 `stop`。
+>
+> 绑到非回环地址时，服务连同它代管的多个账户 token 会对整个网络可见。
+> 该场景**必须**配置 HTTPS 与强密码，或只在可信内网使用。
 
 开发与测试：
 
@@ -402,7 +425,9 @@ cf.example.com {
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `CF_WEB_ADDR` | `0.0.0.0:8787` | 监听地址，仅本机用建议 `127.0.0.1:8787` |
+| `CF_PORT` | `8787` | 监听端口 |
+| `CF_BIND` | `127.0.0.1` | 绑定地址；`localhost` 仅本机、`lan` 开放局域网、或具体 IP |
+| `CF_WEB_ADDR` | — | 完整 `host:port`，单独使用时可覆盖上面两项 |
 | `CF_DATA_DIR` | `%LOCALAPPDATA%\cloudflare-manager\data` | 数据目录，存放数据库与用户文件 |
 | `CF_DB_PATH` | `<数据目录>/cloudflare.db` | SQLite 数据库路径 |
 | `CF_USERS_FILE` | `<数据目录>/users.json` | 登录密码哈希 |

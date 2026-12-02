@@ -106,13 +106,14 @@ func runAbuse(args []string, stdout, stderr io.Writer) int {
 //   - --save 是可选标志：实时查询后把该账户的最新快照写入数据库，
 //     让 cf_mgr_* / cf_find_account 这些读快照的工具在不跑 serve 巡检时也有数据。
 func runMCPBackedCLI(tool, name string, args []string, stdout, stderr io.Writer) int {
-	positional, save, parseErr := parseCLIFlags(args)
+	positional, save, opts, parseErr := parseCLIFlags(args)
+	usage := fmt.Sprintf("用法：cloudflare-manager %s [account] [--save] %s\n", name, serviceOptsUsage)
 	if parseErr != nil {
-		fmt.Fprintf(stderr, "%v\n用法：cloudflare-manager %s [account] [--save]\n", parseErr, name)
+		fmt.Fprintf(stderr, "%v\n%s", parseErr, usage)
 		return 2
 	}
 	if len(positional) > 1 {
-		fmt.Fprintf(stderr, "用法：cloudflare-manager %s [account] [--save]\n", name)
+		fmt.Fprint(stderr, usage)
 		return 2
 	}
 
@@ -121,6 +122,11 @@ func runMCPBackedCLI(tool, name string, args []string, stdout, stderr io.Writer)
 		return 1
 	}
 	defer func() { _ = store.Close() }()
+
+	// 应用 --port/--bind：让查询命令能对准非默认端口上的常驻服务。
+	// 不应用的话，用户在 `cfm start --port 9000` 之后执行 `cfm tunnels`
+	// 会一直探测默认端口，误以为服务没在跑。
+	cfg = applyServiceOptions(cfg, opts)
 
 	params := map[string]any{}
 	if len(positional) == 1 {
@@ -229,23 +235,47 @@ func tryLocalReuse(cfg config.Config, tool string, params map[string]any, stderr
 	return out, isErr, true
 }
 
-// parseCLIFlags 把参数分离成位置参数与 --save 标志。
-// 手解析而不引入 flag 包：参数只有一个标志加一个可选位置参数，
-// flag 包的全局状态与「-x 也当 flag」的宽匹配反而更绕。
+// parseCLIFlags 把参数分离成位置参数、--save 标志与监听覆盖项。
+//
+// 为什么要接受 --port/--bind：查询命令要复用本机常驻服务，
+// 而服务可能被用户起在非默认端口上（`cfm start --port 9000`）。
+// 若这里不接受这两个选项，用户就没办法让 `cfm tunnels` 对准那个实例，
+// 只能一直被当作「服务没在跑」而走直连。
+//
 // 未知的 -- 前缀参数一律按用法错误拒绝，避免「以为加了 --save 实际拼错了」
 // 这种静默失效。
-func parseCLIFlags(args []string) (positional []string, save bool, err error) {
-	for _, a := range args {
-		if a == "--save" {
+func parseCLIFlags(args []string) (positional []string, save bool, opts serviceOptions, err error) {
+	// 一次遍历同时完成三件事：挑出服务选项、识别 --save、收集位置参数。
+	// 服务选项的取值合法性统一交给 parseServiceOptions 校验，
+	// 避免这里再写一遍端口范围判断。
+	serviceArgs := make([]string, 0, 4)
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, _, hasInline := strings.Cut(a, "=")
+
+		switch name {
+		case "--port", "-p", "--bind", "-b":
+			serviceArgs = append(serviceArgs, a)
+			// 非 --key=value 形式时，下一个 token 是它的取值
+			if !hasInline && i+1 < len(args) {
+				i++
+				serviceArgs = append(serviceArgs, args[i])
+			}
+		case "--save":
 			save = true
-			continue
+		default:
+			if strings.HasPrefix(a, "--") {
+				return nil, false, serviceOptions{}, fmt.Errorf("未知选项：%s", a)
+			}
+			positional = append(positional, a)
 		}
-		if strings.HasPrefix(a, "--") {
-			return nil, false, fmt.Errorf("未知选项：%s", a)
-		}
-		positional = append(positional, a)
 	}
-	return positional, save, nil
+
+	if opts, err = parseServiceOptions(serviceArgs); err != nil {
+		return nil, false, serviceOptions{}, err
+	}
+	return positional, save, opts, nil
 }
 
 // resolveCLIAccount 按位置参数解析账户，供 --save 定位要写哪个账户。

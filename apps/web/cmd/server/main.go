@@ -60,12 +60,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		rest = args[1:]
 	}
 
-	// 拒绝多余参数。
-	//
-	// 静默忽略会让人误以为参数生效了——`serve --port 9000` 若按默认端口
-	// 启动，排查起来非常费解。因此除明确接受位置参数的 tunnels/abuse 外，
-	// 一律按用法错误处理，与那两个子命令的既有行为保持一致。
-	if len(rest) > 0 && !acceptsPositionalArgs(command) {
+	// 参数校验交给各子命令自己：服务类命令要接受 --port/--bind，
+	// 而 tunnels/abuse 接受位置参数，两者规则不同。
+	// 这里只拦「完全不接受任何参数」的命令（version/help/mcp 等），
+	// 避免把 --port 这种服务专有选项误当成合法参数放行到别处。
+	if len(rest) > 0 && !acceptsAnyArgs(command) {
 		printfErr(stderr, "命令 %s 不接受额外参数：%v\n\n", displayCommand(command), rest)
 		printUsage(stderr)
 		return 2
@@ -82,13 +81,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		printUsage(stdout)
 		return 0
 	case "serve":
-		return runServe(stderr)
+		return runServe(rest, stdout, stderr)
 	case "start":
-		return runStart(stdout, stderr)
+		return runStart(rest, stdout, stderr)
 	case "stop":
-		return runStop(stdout, stderr)
+		return runStop(rest, stdout, stderr)
 	case "status":
-		return runStatus(stdout, stderr)
+		return runStatus(rest, stdout, stderr)
 	case "mcp", "stdio":
 		return runMCP(stdin, stdout, stderr)
 	case "accounts":
@@ -112,13 +111,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-// acceptsPositionalArgs 判断该子命令是否接受位置参数。
+// acceptsAnyArgs 判断该子命令是否可能带参数。
 //
-// 目前只有 tunnels / abuse 接受（可选的 account）。
-// 空命令等价于 help，同样不接受额外参数。
-func acceptsPositionalArgs(command string) bool {
+// 具体参数是否合法由各子命令自行校验：
+//   - tunnels / abuse：可选的位置参数（账户名）+ --save
+//   - serve / start / stop / status：--port 与 --bind
+//
+// 只有 mcp / version / help 这类命令完全不带参数。
+func acceptsAnyArgs(command string) bool {
 	switch command {
-	case "tunnels", "abuse":
+	case "tunnels", "abuse", "serve", "start", "stop", "status":
 		return true
 	default:
 		return false
