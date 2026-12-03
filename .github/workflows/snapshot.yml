@@ -50,7 +50,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: pnpm
 
       - uses: actions/setup-go@v5
@@ -81,7 +81,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: pnpm
           # registry-url 让 setup-node 写入 .npmrc 的 registry 配置，
           # 后续 npm publish 才能识别 NODE_AUTH_TOKEN
