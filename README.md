@@ -1,5 +1,14 @@
 # Cloudflare 多账户管理系统
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](apps/web/go.mod)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A520-339933?logo=node.js&logoColor=white)](package.json)
+[![MCP](https://img.shields.io/badge/MCP-streamable--http-6E56CF)](https://modelcontextprotocol.io)
+
+管多个 Cloudflare 账户最麻烦的地方不是 API，而是**每次都要想清楚「这次用的是哪个 token」**。
+本项目把身份切换收敛成一次配置：账户存在本地库里，之后无论走 AI 对话、浏览器还是命令行，
+都只需指定账户名，不用再碰 token。
+
 pnpm monorepo，**一套账户数据，三种使用方式**：
 
 | 包 | 形态 | 技术栈 | 适用场景 |
@@ -11,6 +20,26 @@ pnpm monorepo，**一套账户数据，三种使用方式**：
 `apps/web` 与 `apps/mcp` **共用同一份 SQLite 数据库**（`data/cloudflare.db`），
 支持上百个账户、并发访问与事务回滚。在 Web 界面里录入的账户，本地 MCP 立即可见，
 不存在两份配置需要同步的问题。
+
+## 快速安装
+
+```bash
+# 方式一：npm（含 MCP 与 CLI，命令名 cfm）
+npm i -g cloudflare-manager-mcp
+
+# 方式二：单文件二进制（免 Node，启动更快）
+# 从 Releases 下载对应平台，放入 PATH 即可
+```
+
+```bash
+cfm start                       # 后台启动 Web 面板 + /mcp 端点
+cfm status                      # 查看状态
+cfm tunnels 我的账户            # 命令行查询
+cfm stop
+```
+
+浏览器打开 `http://127.0.0.1:8787` 即可在界面里录入账户。
+详见 [快速开始](#一快速开始)。
 
 ## 两种 MCP 的区别
 
@@ -619,3 +648,17 @@ pnpm test:web       # 端到端
 `cloudflare.db`、`cloudflare.db-wal`、`cloudflare.db-shm` 三个文件必须一起复制。
 WAL 模式下最近的写入可能还在 `-wal` 文件里，只拷 `.db` 会丢数据。
 最稳妥是停服务后再拷整个 `data/` 目录。
+
+---
+
+## 许可证
+
+[MIT](LICENSE) © wcpe
+
+## 安全提示
+
+本工具在本地保存多个 Cloudflare API Token，请务必：
+
+- 不要提交 `data/` 目录（含数据库与本机令牌），已在 `.gitignore` 中排除
+- 部署到公网前配置 HTTPS 与强密码；仅本机使用请保持默认的 `--bind localhost`
+- Token 权限按最小必要授予，只读场景无需 Zone:Edit
