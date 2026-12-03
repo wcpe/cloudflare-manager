@@ -13,10 +13,35 @@
 master 受保护，所有改动必须经 PR 且 CI 通过才能合并：
 
 - 必须通过 `CI 全部通过` 检查
+- 要求分支与 master 同步（`strict`），过期需先 rebase
 - 禁止直接 push 到 master
+- 禁止强推与删除分支
 - PR 需要 1 个批准（自己开的 PR 可以自己批）
+- **对管理员同样生效**（`enforce_admins`）——否则管理员仍可绕过规则直接 push
 
-这条规则是**平台级强制**，无法用 `git push --force` 绕过（分支保护默认也禁止强推）。
+这条规则是**平台级强制**，无法用 `git push --force` 绕过。
+
+复现该配置：
+
+```bash
+gh api -X PUT repos/<owner>/<repo>/branches/master/protection --input - <<'JSON'
+{
+  "required_status_checks": { "strict": true, "contexts": ["CI 全部通过"] },
+  "enforce_admins": true,
+  "required_pull_request_reviews": { "required_approving_review_count": 1 },
+  "restrictions": null,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+JSON
+```
+
+验证：
+
+```bash
+gh api repos/<owner>/<repo>/branches/master/protection \
+  --jq '.required_status_checks.contexts, .enforce_admins.enabled'
+```
 
 ## 快照发布
 
@@ -74,19 +99,6 @@ Token 需要 **Read and write** 权限，且必须能发布 scope 内的包。
 > 若 token 只有 Read 权限，发布步骤会以 401/403 失败。
 > 可用 `curl -H "Authorization: Bearer <token>" https://registry.npmjs.org/-/whoami`
 > 快速验证 token 是否有效。
-
-### 分支保护
-
-```bash
-gh api -X PUT repos/<owner>/<repo>/branches/master/protection \
-  -F "required_status_checks[strict]=true" \
-  -F "required_status_checks[contexts][]=CI 全部通过" \
-  -F "enforce_admins=true" \
-  -F "required_pull_request_reviews[required_approving_review_count]=1" \
-  -F "restrictions=null"
-```
-
-`enforce_admins=true` 让规则对管理员也生效，否则管理员仍可直接 push。
 
 ## 发布包顺序
 
