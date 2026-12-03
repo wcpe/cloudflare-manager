@@ -30,6 +30,8 @@ concurrency:
 
 permissions:
   contents: read
+  # OIDC 可信发布必需；快照发布同样支持两种认证方式（见 build job）
+  id-token: write
 
 env:
   CGO_ENABLED: '0'
@@ -119,6 +121,26 @@ jobs:
       # MCP stdio 协议。此处只在 linux-x64 上验证（runner 即该平台）。
       - name: 冒烟测试
         run: node apps/mcp/scripts/smoke.mjs
+
+      # ── 发布认证：与 release.yml 同一套自适应逻辑 ────────
+      # 有 NPM_TOKEN 就用 token（引导期），否则走 OIDC 可信发布。
+      - name: 判断发布认证方式
+        id: auth
+        env:
+          HAS_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
+            echo "使用 NPM_TOKEN 发布（引导模式）"
+          else
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+            echo "使用 OIDC 可信发布"
+          fi
+
+      # OIDC 模式要清掉残留的认证配置，否则 npm 会优先用失效的 token
+      - name: 清理 npm 认证配置（OIDC 模式）
+        if: ${{ !inputs.dry_run && steps.auth.outputs.mode == 'oidc' }}
+        run: rm -f "$HOME/.npmrc" .npmrc
 
       # 平台包必须先发：主包依赖它们，顺序反了会因「找不到匹配版本」失败
       - name: 发布平台包到 snapshot 标签

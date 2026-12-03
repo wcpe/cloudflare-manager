@@ -100,6 +100,76 @@ Token 需要 **Read and write** 权限，且必须能发布 scope 内的包。
 > 可用 `curl -H "Authorization: Bearer <token>" https://registry.npmjs.org/-/whoami`
 > 快速验证 token 是否有效。
 
+### 发布认证的两种模式（工作流自动选择）
+
+`release.yml` 与 `snapshot.yml` 会按**是否配置了 `NPM_TOKEN`** 自动切换，无需改代码：
+
+| 条件 | 模式 | 说明 |
+|---|---|---|
+| 有 `NPM_TOKEN` | Token | 引导阶段使用 |
+| 没有 `NPM_TOKEN` | OIDC 可信发布 | 首选，无长期凭据 |
+
+判断逻辑在「判断发布认证方式」这一步，用 `secrets.NPM_TOKEN != ''` 落到 env 再判断
+（`secrets` 不能在 `if` 表达式里直接引用）。
+
+OIDC 模式下会先删掉 `~/.npmrc` 与仓库内的 `.npmrc`——否则 npm 会优先使用其中
+残留的失效 token，而不是 OIDC 身份，表现为 `ENEEDAUTH`。
+
+### 切换到 OIDC 可信发布（推荐，需先发布一次）
+
+**为什么首次必须用 token**：可信发布只能在 npmjs.com 的**包设置页**配置，
+而包不存在就没有设置页。6 个包当前都还是 404，所以流程必须是：
+
+```bash
+# ── 第一步：用 token 完成首次发布 ──
+gh secret set NPM_TOKEN --repo wcpe/cloudflare-manager
+git tag -a v0.1.0 -m "首个版本" && git push origin v0.1.0
+
+# ── 第二步：到 npmjs.com 逐个配置可信发布 ──
+# 打开 https://www.npmjs.com/package/<包名>/access
+# 对以下 6 个包各配置一次 Trusted Publisher：
+#   cloudflare-manager-mcp
+#   cloudflare-manager-mcp-win32-x64
+#   cloudflare-manager-mcp-linux-x64
+#   cloudflare-manager-mcp-linux-arm64
+#   cloudflare-manager-mcp-darwin-x64
+#   cloudflare-manager-mcp-darwin-arm64
+#
+# 三个字段必须精确（大小写敏感）：
+#   Organization or user : wcpe
+#   Repository           : cloudflare-manager
+#   Workflow filename    : release.yml        ← 只写文件名，不写路径
+#
+# 若快照也要走 OIDC，需要再为 snapshot.yml 各配一次
+# （每个包最多 10 个可信发布配置）
+
+# ── 第三步：删掉 token，工作流自动切到 OIDC ──
+gh secret delete NPM_TOKEN --repo wcpe/cloudflare-manager
+
+# ── 可选：彻底禁掉长期 token ──
+# 每个包 Settings → Publishing access →
+# "Require two-factor authentication and disallow tokens"
+```
+
+**两个硬性约束**：
+
+- 配置后**必须在 2 天内完成首次成功发布**，否则配置作废，只能删掉重建
+- 配置一旦创建**无法修改**，字段填错只能删除重建
+
+**前置条件**（本项目均已满足）：
+
+| 要求 | 状态 |
+|---|---|
+| npm CLI ≥ 11.5.1 | 本机 12.2.3 ✓ |
+| Node ≥ 22.14 | CI 用 22 ✓ |
+| GitHub 托管 runner | ✓（自托管不支持） |
+| 公开仓库 | ✓ PUBLIC |
+| `repository.url` 与仓库精确匹配 | ✓ |
+
+OIDC 模式下 npm 会自动生成 **provenance 证明**（公开仓库 + 公开包 + OIDC 三个条件
+同时满足时默认启用），用户可验证包确实由本仓库的该工作流构建。这是 token 方案
+没有的收益。
+
 ## 发布包顺序
 
 npm 的 `optionalDependencies` 按精确版本解析，因此必须**先发平台包、后发主包**。

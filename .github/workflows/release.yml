@@ -17,6 +17,9 @@ on:
 permissions:
   # 需要写权限创建 Release
   contents: write
+  # OIDC 可信发布必需：允许 Actions 为该 job 签发身份令牌，
+  # npm CLI 用它换取短期发布凭据。缺了这行会报 ENEEDAUTH。
+  id-token: write
 
 env:
   CGO_ENABLED: '0'
@@ -111,7 +114,46 @@ jobs:
       - name: 构建单文件发布产物
         run: node scripts/build-release.mjs
 
-      # 顺序同样是「先平台包、后主包」
+      # ── 发布认证：自动选择模式 ──────────────────────────
+      #
+      # 两种模式并存，按是否配置了 NPM_TOKEN 自动切换，无需改代码：
+      #
+      #   A. OIDC 可信发布（首选）
+      #      没配 NPM_TOKEN 时走这条。npm CLI 会自动读取 GitHub Actions
+      #      提供的 OIDC 身份并换取短期凭据，不需要任何长期 secret。
+      #      前提：6 个包都要在 npmjs.com 各自配好 Trusted Publisher，
+      #      且 workflow 填 release.yml、owner=wcpe、repo=cloudflare-manager。
+      #      优点：凭据 1 天期、无法被提取、自动生成 provenance 证明。
+      #
+      #   B. NPM_TOKEN（引导用）
+      #      首次发布时包还不存在于 registry，而可信发布只能在
+      #      「包设置页」配置——没有包就没有设置页。因此首个版本
+      #      必须用 token 发布，之后再到 npm 配置可信发布并删掉 secret，
+      #      届时本工作流会自动切到 A。
+      #
+      # 判断依据用 env 而非 secrets 直接做 if 条件：secrets 在 if 表达式里
+      # 不能直接引用，先落到 env 再判断是 GitHub Actions 的通行做法。
+      - name: 判断发布认证方式
+        id: auth
+        env:
+          HAS_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
+            echo "使用 NPM_TOKEN 发布（引导模式）"
+          else
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+            echo "使用 OIDC 可信发布"
+          fi
+
+      # OIDC 模式不需要 NODE_AUTH_TOKEN，但要确保 npmrc 里没有残留的
+      # 认证配置，否则 npm 会优先用那个失效的 token 而不是 OIDC。
+      - name: 清理 npm 认证配置（OIDC 模式）
+        if: steps.auth.outputs.mode == 'oidc'
+        run: rm -f "$HOME/.npmrc" .npmrc
+
+      # 顺序是「先平台包、后主包」：npm 的 optionalDependencies 按精确版本
+      # 解析，主包先发会因找不到平台包而失败。
       - name: 发布平台包
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
