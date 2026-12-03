@@ -126,9 +126,7 @@ export function OverviewPanel({ account, onUnauthorized, refreshToken = 0 }) {
 function ZoneTable({ result }) {
   if (result.status === 'rejected') {
     return (
-      <p className="text-xs text-destructive">
-        {result.reason?.message ?? '加载域名失败'}
-      </p>
+      <p className="text-xs text-destructive">{result.reason?.message ?? '加载域名失败'}</p>
     )
   }
 
@@ -190,9 +188,7 @@ function StatCard({ title, result, render, detail }) {
           <CardTitle>{title}</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-destructive">
-            {result.reason?.message ?? '加载失败'}
-          </p>
+          <p className="text-xs text-destructive">{result.reason?.message ?? '加载失败'}</p>
         </CardContent>
       </Card>
     )

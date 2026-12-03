@@ -24,7 +24,11 @@ import { Separator } from '@/components/ui/separator'
 import { notifier } from '@/components/NotificationCenter'
 
 const CONFIG_SRC = [
-  { value: 'cloudflare', label: '远程管理（推荐）', hint: '配置存于 Cloudflare，可在本页面直接编辑 ingress' },
+  {
+    value: 'cloudflare',
+    label: '远程管理（推荐）',
+    hint: '配置存于 Cloudflare，可在本页面直接编辑 ingress',
+  },
   { value: 'local', label: '本地配置', hint: '配置存于目标机器的 config.yml，本页面只能查看' },
 ]
 
@@ -445,11 +449,7 @@ export function TunnelTokenDialog({ open, accountName, tunnel, onClose }) {
                   className="font-mono text-xs"
                   onFocus={(e) => e.target.select()}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => copy(info.runCommand)}
-                >
+                <Button type="button" variant="outline" onClick={() => copy(info.runCommand)}>
                   复制
                 </Button>
               </div>

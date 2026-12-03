@@ -86,10 +86,7 @@ const encode = (value) => encodeURIComponent(value)
 // "[object Object]" 拼进 URL 更好定位。
 function assertAccount(account) {
   if (typeof account !== 'string' || account.trim() === '') {
-    throw new ApiError(
-      `账户名必须是字符串，收到 ${Object.prototype.toString.call(account)}`,
-      0,
-    )
+    throw new ApiError(`账户名必须是字符串，收到 ${Object.prototype.toString.call(account)}`, 0)
   }
   return account
 }
@@ -189,7 +186,9 @@ export const api = {
     if (limit) params.set('limit', String(limit))
     if (diff) params.set('diff', 'true')
     const qs = params.toString()
-    return request(`/api/accounts/${encode(assertAccount(account))}/snapshot-history${qs ? `?${qs}` : ''}`)
+    return request(
+      `/api/accounts/${encode(assertAccount(account))}/snapshot-history${qs ? `?${qs}` : ''}`,
+    )
   },
 
   // 所有账户的最新对比结果，概览页一次拿全。
@@ -310,9 +309,7 @@ export const api = {
   },
 
   dns(account, zone) {
-    return request(
-      `/api/accounts/${encode(assertAccount(account))}/dns?zone=${encode(zone)}`,
-    )
+    return request(`/api/accounts/${encode(assertAccount(account))}/dns?zone=${encode(zone)}`)
   },
 
   tunnels(account) {

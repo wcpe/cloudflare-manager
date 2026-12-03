@@ -154,9 +154,7 @@ export function AccountsPage({ onBack, onChanged }) {
         </Button>
         <span className="text-muted-foreground">/</span>
         <h1 className="text-base font-semibold tracking-tight">账号列表</h1>
-        <span className="text-xs text-muted-foreground">
-          共 {accounts.length} 个账户
-        </span>
+        <span className="text-xs text-muted-foreground">共 {accounts.length} 个账户</span>
       </header>
 
       <main className="flex-1 overflow-y-auto bg-muted/30 p-6">
@@ -170,9 +168,7 @@ export function AccountsPage({ onBack, onChanged }) {
               className="w-80"
             />
             <span className="text-xs text-muted-foreground">
-              {filtered.length !== accounts.length
-                ? `筛选后 ${filtered.length} 个`
-                : ''}
+              {filtered.length !== accounts.length ? `筛选后 ${filtered.length} 个` : ''}
             </span>
             <div className="ml-auto flex gap-2">
               <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
@@ -219,7 +215,9 @@ export function AccountsPage({ onBack, onChanged }) {
 
           {!data.loading && !data.error && filtered.length === 0 ? (
             <Alert>
-              <AlertTitle>{accounts.length === 0 ? '还没有任何账户' : '没有匹配的账户'}</AlertTitle>
+              <AlertTitle>
+                {accounts.length === 0 ? '还没有任何账户' : '没有匹配的账户'}
+              </AlertTitle>
               <AlertDescription>
                 {accounts.length === 0
                   ? '点击右上角「+ 添加账户」录入第一个 Cloudflare 账户。'
@@ -335,8 +333,8 @@ function AccountDetailCard({ account, summary, r2, onR2, onEdit, onDelete }) {
                         推断
                       </TooltipTrigger>
                       <TooltipContent side="top" className="max-w-64">
-                        从 Cloudflare 账户名解析得到，可能不是你登录用的邮箱。
-                        账户级 token（cfat_）无法访问 /user 接口，拿不到真实登录邮箱。
+                        从 Cloudflare 账户名解析得到，可能不是你登录用的邮箱。 账户级
+                        token（cfat_）无法访问 /user 接口，拿不到真实登录邮箱。
                       </TooltipContent>
                     </Tooltip>
                   ) : null}
@@ -393,18 +391,14 @@ function AccountDetailCard({ account, summary, r2, onR2, onEdit, onDelete }) {
             label="Tunnel"
             value={loaded ? `${summary.tunnelCount} 个` : '—'}
             detail={
-              loaded && summary.tunnelCount > 0
-                ? `${summary.healthyTunnels} 个正常`
-                : null
+              loaded && summary.tunnelCount > 0 ? `${summary.healthyTunnels} 个正常` : null
             }
           />
           <StatBox
             icon={<AlertTriangleIcon className="size-3.5" />}
             label="举报"
             value={loaded ? `${summary.abuseReportCount} 条` : '—'}
-            detail={
-              loaded && summary.abuseHasPending ? '含待处理' : null
-            }
+            detail={loaded && summary.abuseHasPending ? '含待处理' : null}
             danger={loaded && summary.abuseHasPending}
           />
         </div>
@@ -438,8 +432,8 @@ function AccountDetailCard({ account, summary, r2, onR2, onEdit, onDelete }) {
             </div>
           ) : (
             <p className="mt-1.5 text-xs text-muted-foreground">
-              如需用 S3 客户端或 R2 API 访问存储桶，在这里录入 Access Key 与 Secret。
-              它与 API Token 是两套独立凭据，不能互相替代。
+              如需用 S3 客户端或 R2 API 访问存储桶，在这里录入 Access Key 与 Secret。 它与 API
+              Token 是两套独立凭据，不能互相替代。
             </p>
           )}
         </div>
@@ -456,7 +450,10 @@ function AccountDetailCard({ account, summary, r2, onR2, onEdit, onDelete }) {
         </div>
 
         {/* 错误信息 */}
-        {summary?.reachErr || summary?.zoneError || summary?.tunnelError || summary?.abuseError ? (
+        {summary?.reachErr ||
+        summary?.zoneError ||
+        summary?.tunnelError ||
+        summary?.abuseError ? (
           <Alert variant="destructive">
             <AlertTitle>部分数据加载失败</AlertTitle>
             <AlertDescription>

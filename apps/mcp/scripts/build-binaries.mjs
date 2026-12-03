@@ -160,7 +160,9 @@ for (const target of targets) {
   const size = statSync(outFile).size
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
   results.push({ target: target.id, ok: true, outFile, size, seconds })
-  console.log(`✓ ${target.id}：${outFile}（${(size / 1024 / 1024).toFixed(1)} MB，${seconds}s）\n`)
+  console.log(
+    `✓ ${target.id}：${outFile}（${(size / 1024 / 1024).toFixed(1)} MB，${seconds}s）\n`,
+  )
 }
 
 // ---------------- 汇总 ----------------

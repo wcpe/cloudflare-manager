@@ -31,7 +31,10 @@ export function LiveDuration({ since, endedAt, className = '', prefix = '' }) {
   }
 
   return (
-    <span className={`tabular-nums ${className}`} title={new Date(since).toLocaleString('zh-CN')}>
+    <span
+      className={`tabular-nums ${className}`}
+      title={new Date(since).toLocaleString('zh-CN')}
+    >
       {prefix}
       {formatDuration(elapsedMs)}
       {end !== null ? '（已断开）' : ''}

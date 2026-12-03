@@ -195,7 +195,10 @@ export function GroupSection({
           ) : null}
 
           {accounts.length > 0 ? (
-            <div className="flex flex-col gap-0.5 pb-1 pr-0.5" style={{ paddingLeft: `${indent + 20}px` }}>
+            <div
+              className="flex flex-col gap-0.5 pb-1 pr-0.5"
+              style={{ paddingLeft: `${indent + 20}px` }}
+            >
               {accounts.map(renderAccount)}
             </div>
           ) : null}
@@ -620,11 +623,7 @@ export function useGroupedAccounts(accounts, groups) {
 // 为此需要区分两种放置语义：
 //   - 拖到分组容器上 → 移入已有分组
 //   - 拖到某个账户卡片上 → 与它组成新分组（或移入它所在的分组）
-export function useAccountDropTarget({
-  account,
-  onDropOnAccount,
-  setDropTargetName,
-}) {
+export function useAccountDropTarget({ account, onDropOnAccount, setDropTargetName }) {
   const [over, setOver] = useState(false)
 
   const handlers = {

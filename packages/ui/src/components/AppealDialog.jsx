@@ -129,10 +129,7 @@ export function AppealDialog({ open, accountName, report, mitigations, onClose, 
               {appealable.map((m) => {
                 const checked = selected[m.id] !== undefined
                 return (
-                  <div
-                    key={m.id}
-                    className="flex flex-col gap-2 rounded-md border p-3"
-                  >
+                  <div key={m.id} className="flex flex-col gap-2 rounded-md border p-3">
                     <div className="flex items-start gap-3">
                       <Checkbox
                         id={`mit-${m.id}`}

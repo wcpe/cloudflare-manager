@@ -18,9 +18,7 @@ export const MAX_ZONE_TAGS = 2
 // 若全部铺开，会把其他账户挤出视野，反而更难用。
 export function zoneTags(zones, zoneCount) {
   const list = Array.isArray(zones) ? zones.filter(Boolean) : []
-  const total = Number.isFinite(zoneCount) && zoneCount > list.length
-    ? zoneCount
-    : list.length
+  const total = Number.isFinite(zoneCount) && zoneCount > list.length ? zoneCount : list.length
 
   const shown = list.slice(0, MAX_ZONE_TAGS)
   const hidden = Math.max(0, total - shown.length)
@@ -44,18 +42,14 @@ export function zoneTags(zones, zoneCount) {
 export function hiddenZoneTitle(zones, zoneCount) {
   const list = Array.isArray(zones) ? zones.filter(Boolean) : []
   const rest = list.slice(MAX_ZONE_TAGS)
-  const total = Number.isFinite(zoneCount) && zoneCount > list.length
-    ? zoneCount
-    : list.length
+  const total = Number.isFinite(zoneCount) && zoneCount > list.length ? zoneCount : list.length
 
   const overflow = total - MAX_ZONE_TAGS
   if (overflow <= 0) return ''
 
   if (rest.length > 0) {
     const unknown = total - list.length
-    return unknown > 0
-      ? `${rest.join('、')} 等 ${total} 个`
-      : rest.join('、')
+    return unknown > 0 ? `${rest.join('、')} 等 ${total} 个` : rest.join('、')
   }
 
   // 名字都没拿到，只能告知数量

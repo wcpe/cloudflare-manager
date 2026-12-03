@@ -420,20 +420,20 @@ export function AbusePanel({ account, onUnauthorized, refreshToken = 0 }) {
         </Alert>
       ) : null}
 
-      {!reports.loading && !reports.error
-        ? action === 'received'
-          ? (
-              <ReceivedReports
-                data={reports.data}
-                accountName={accountName}
-                expanded={expanded}
-                onToggle={(id) => setExpanded(expanded === id ? null : id)}
-                onUnauthorized={onUnauthorized}
-                onAppeal={(report, mitigations) => setAppealTarget({ report, mitigations })}
-              />
-            )
-          : <SubmittedReports data={reports.data} />
-        : null}
+      {!reports.loading && !reports.error ? (
+        action === 'received' ? (
+          <ReceivedReports
+            data={reports.data}
+            accountName={accountName}
+            expanded={expanded}
+            onToggle={(id) => setExpanded(expanded === id ? null : id)}
+            onUnauthorized={onUnauthorized}
+            onAppeal={(report, mitigations) => setAppealTarget({ report, mitigations })}
+          />
+        ) : (
+          <SubmittedReports data={reports.data} />
+        )
+      ) : null}
 
       {/* 分页 */}
       {action === 'received' && !reports.loading && !reports.error && pageInfo.total > 0 ? (
@@ -578,7 +578,9 @@ function ReportRow({ report, accountName, expanded, onToggle, onUnauthorized, on
             {/* 处置摘要：让用户不展开就知道这条举报有没有真的下架 */}
             {activeCount > 0 || reviewCount > 0 || pendingCount > 0 || removedCount > 0 ? (
               <span className="flex flex-wrap gap-1 text-[10px] text-muted-foreground">
-                {activeCount > 0 ? <span className="text-destructive">生效 {activeCount}</span> : null}
+                {activeCount > 0 ? (
+                  <span className="text-destructive">生效 {activeCount}</span>
+                ) : null}
                 {pendingCount > 0 ? <span>待生效 {pendingCount}</span> : null}
                 {reviewCount > 0 ? <span>复议中 {reviewCount}</span> : null}
                 {removedCount > 0 ? <span>已撤销 {removedCount}</span> : null}
@@ -693,17 +695,18 @@ function ReportDetail({ report, accountName, onUnauthorized, onAppeal }) {
         <Field label="举报类型" value={typeFull(full.type ?? report.type)} />
         <Field
           label="当前状态"
-          value={statusLabel[full.status ?? report.status] ?? (full.status ?? report.status) ?? '—'}
+          value={
+            statusLabel[full.status ?? report.status] ?? full.status ?? report.status ?? '—'
+          }
         />
-        <Field
-          label="举报单号"
-          value={<span className="font-mono">{report.id}</span>}
-        />
+        <Field label="举报单号" value={<span className="font-mono">{report.id}</span>} />
         <Field label="被举报域名" value={report.domain || '—'} />
         <Field
           label="举报时间"
           value={
-            report.cdate ? new Date(report.cdate).toLocaleString('zh-CN', { hour12: false }) : '—'
+            report.cdate
+              ? new Date(report.cdate).toLocaleString('zh-CN', { hour12: false })
+              : '—'
           }
         />
         <Field
@@ -718,10 +721,7 @@ function ReportDetail({ report, accountName, onUnauthorized, onAppeal }) {
           label="处置汇总"
           value={`已确认 ${summary.accepted_url_count ?? 0} · 生效 ${summary.active_count ?? 0} · 审核中 ${summary.in_review_count ?? 0} · 待生效 ${summary.pending_count ?? 0} · 已取消 ${summary.cancelled_count ?? 0} · 已撤销 ${summary.removed_count ?? 0}`}
         />
-        <Field
-          label="已转交外部主机商"
-          value={summary.external_host_notified ? '是' : '否'}
-        />
+        <Field label="已转交外部主机商" value={summary.external_host_notified ? '是' : '否'} />
         <Field
           label="举报人"
           value={
@@ -773,9 +773,7 @@ function MitigationList({ accountName, reportId, onUnauthorized, onAppeal }) {
 
   if (mitigations.error) {
     return (
-      <div className="text-xs text-muted-foreground">
-        处置明细加载失败：{mitigations.error}
-      </div>
+      <div className="text-xs text-muted-foreground">处置明细加载失败：{mitigations.error}</div>
     )
   }
 
@@ -798,12 +796,7 @@ function MitigationList({ accountName, reportId, onUnauthorized, onAppeal }) {
       <div className="mb-1 flex items-center justify-between">
         <span className="text-muted-foreground">处置明细（共 {list.length} 条）</span>
         {appealableCount > 0 ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => onAppeal?.(list)}
-          >
+          <Button type="button" variant="outline" size="xs" onClick={() => onAppeal?.(list)}>
             申请复议（{appealableCount} 条可复议）
           </Button>
         ) : null}
@@ -856,7 +849,7 @@ function MitigationList({ accountName, reportId, onUnauthorized, onAppeal }) {
                   )}
                 </TableCell>
                 <TableCell className="text-[11px]">
-                  {item.effective_date ?? item.cdate
+                  {(item.effective_date ?? item.cdate)
                     ? new Date(item.effective_date ?? item.cdate).toLocaleString('zh-CN')
                     : '—'}
                 </TableCell>

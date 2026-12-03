@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
-import { KeyIcon, NetworkIcon, PencilIcon, PlusIcon, Trash2Icon, RefreshCwIcon } from 'lucide-react'
+import {
+  KeyIcon,
+  NetworkIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  RefreshCwIcon,
+} from 'lucide-react'
 import { api, ApiError } from '@/api'
 import { useAsyncData, invalidate } from '@/lib/useAsyncData'
 import { LiveDuration, formatDuration } from '@/components/LiveDuration'
@@ -125,8 +132,8 @@ export function TunnelsPanel({ account, onUnauthorized, refreshToken = 0 }) {
             </EmptyMedia>
             <EmptyTitle>该账户下没有 Tunnel</EmptyTitle>
             <EmptyDescription>
-              可以直接在这里创建。创建后需要拿到连接 token，在目标机器上运行
-              cloudflared 才能建立连接。
+              可以直接在这里创建。创建后需要拿到连接 token，在目标机器上运行 cloudflared
+              才能建立连接。
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -309,9 +316,7 @@ function TunnelConfig({ accountName, tunnel, onUnauthorized, onChanged, refreshT
             )
           }
           hint={
-            tunnel.connsActiveAt
-              ? new Date(tunnel.connsActiveAt).toLocaleString('zh-CN')
-              : ''
+            tunnel.connsActiveAt ? new Date(tunnel.connsActiveAt).toLocaleString('zh-CN') : ''
           }
         />
         <DetailBox
@@ -347,7 +352,9 @@ function TunnelConfig({ accountName, tunnel, onUnauthorized, onChanged, refreshT
                         <span className="ml-1 text-amber-600">重连中</span>
                       ) : null}
                     </TableCell>
-                    <TableCell className="p-2 font-mono text-[11px]">{c.originIP || '—'}</TableCell>
+                    <TableCell className="p-2 font-mono text-[11px]">
+                      {c.originIP || '—'}
+                    </TableCell>
                     <TableCell className="p-2 font-mono text-[11px]">
                       {c.clientVersion || '—'}
                     </TableCell>
@@ -438,9 +445,7 @@ function TunnelConfig({ accountName, tunnel, onUnauthorized, onChanged, refreshT
             {rules.map((rule, index) => (
               <TableRow key={`${rule.hostname ?? 'default'}-${index}`}>
                 <TableCell className="font-mono text-xs">
-                  {rule.hostname ?? (
-                    <span className="text-muted-foreground">（兜底规则）</span>
-                  )}
+                  {rule.hostname ?? <span className="text-muted-foreground">（兜底规则）</span>}
                 </TableCell>
                 <TableCell className="font-mono text-xs">{rule.path ?? '/'}</TableCell>
                 <TableCell className="font-mono text-xs break-all">
@@ -529,7 +534,11 @@ function IngressEditorDialog({ open, accountName, tunnel, rules, onClose, onSave
         setError(`第 ${i + 1} 条规则缺少目标服务，例如 http://localhost:8080`)
         return
       }
-      normalized.push({ hostname, service, ...(rule.path.trim() ? { path: rule.path.trim() } : {}) })
+      normalized.push({
+        hostname,
+        service,
+        ...(rule.path.trim() ? { path: rule.path.trim() } : {}),
+      })
     }
 
     const fallback = fallbackService.trim()

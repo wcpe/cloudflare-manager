@@ -77,9 +77,7 @@ export function R2WorkersPanel({ account, onUnauthorized, refreshToken = 0 }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <div className="text-sm text-muted-foreground">
-          R2 对象存储与 Workers 边缘脚本
-        </div>
+        <div className="text-sm text-muted-foreground">R2 对象存储与 Workers 边缘脚本</div>
         <Button
           variant="outline"
           size="sm"
@@ -200,9 +198,7 @@ function R2Section({ data, accountName }) {
                       )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {b.creationDate
-                        ? new Date(b.creationDate).toLocaleString('zh-CN')
-                        : '—'}
+                      {b.creationDate ? new Date(b.creationDate).toLocaleString('zh-CN') : '—'}
                     </TableCell>
                   </TableRow>
                 ))}

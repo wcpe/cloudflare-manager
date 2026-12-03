@@ -120,7 +120,10 @@ export function MailSettingsCard({ onUnauthorized }) {
       if (form.password !== '') payload.password = form.password
 
       await api.saveMailSettings(payload)
-      notifier.success('已保存邮件配置', form.enabled ? '发现新高危举报时会发送提醒' : '通知已关闭')
+      notifier.success(
+        '已保存邮件配置',
+        form.enabled ? '发现新高危举报时会发送提醒' : '通知已关闭',
+      )
       // 重新拉一次：拿回 hasPassword 与更新后的状态
       await load()
     } catch (err) {
@@ -176,10 +179,7 @@ export function MailSettingsCard({ onUnauthorized }) {
                   关闭后不影响后台巡检，只是不再发信
                 </span>
               </div>
-              <Switch
-                checked={form.enabled}
-                onCheckedChange={(v) => patch('enabled', v)}
-              />
+              <Switch checked={form.enabled} onCheckedChange={(v) => patch('enabled', v)} />
             </div>
 
             {/* 常见服务商快捷填充 */}
@@ -233,10 +233,7 @@ export function MailSettingsCard({ onUnauthorized }) {
 
               <div className="flex flex-col gap-1.5 sm:col-span-2">
                 <Label className="text-xs">加密方式</Label>
-                <Select
-                  value={form.tlsMode}
-                  onValueChange={(v) => patch('tlsMode', v)}
-                >
+                <Select value={form.tlsMode} onValueChange={(v) => patch('tlsMode', v)}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -273,7 +270,9 @@ export function MailSettingsCard({ onUnauthorized }) {
                   onChange={(e) => patch('password', e.target.value)}
                   // 已配置时不显示任何值，只提示「留空即保持不变」。
                   // 这是服务端不回传明文的直接后果，必须说清楚。
-                  placeholder={meta.hasPassword ? '已保存，留空则保持不变' : 'QQ/163 需使用授权码'}
+                  placeholder={
+                    meta.hasPassword ? '已保存，留空则保持不变' : 'QQ/163 需使用授权码'
+                  }
                 />
                 {meta.hasPassword ? (
                   <span className="text-[10px] text-muted-foreground">
@@ -321,12 +320,7 @@ export function MailSettingsCard({ onUnauthorized }) {
               <Button size="sm" onClick={handleSave} disabled={saving}>
                 {saving ? '保存中…' : '保存配置'}
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleTest}
-                disabled={testing}
-              >
+              <Button size="sm" variant="outline" onClick={handleTest} disabled={testing}>
                 <SendIcon />
                 {testing ? '发送中…' : '发送测试邮件'}
               </Button>
