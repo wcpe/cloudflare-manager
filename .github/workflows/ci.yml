@@ -58,6 +58,13 @@ jobs:
       - name: Prettier 格式检查
         run: pnpm format:check
 
+      # MCP 冒烟测试需要真实的平台二进制：它验证的正是 launcher 能否
+      # 定位并转发到二进制，没有二进制就无从验证。
+      # 只构建当前 runner 平台（linux-x64）即可——跨平台编译由
+      # cross-build 任务单独覆盖，没必要在这里重复编 5 个平台。
+      - name: 构建当前平台二进制
+        run: node apps/mcp/scripts/build-binaries.mjs --platform linux-x64
+
       # MCP 壳的冒烟测试：验证 launcher 能定位到平台二进制并转发参数
       - name: MCP 冒烟
         run: pnpm test:mcp
