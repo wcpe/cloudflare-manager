@@ -1,0 +1,164 @@
+# 正式发布：推送 v* 标签时触发，产出 npm 正式版与 GitHub Release。
+#
+# 与快照工作流的区别：
+#   - 版本号来自标签（v0.2.0 → 0.2.0），不是自动拼接
+#   - 发布到 npm 的 `latest` 标签，普通 `npm i -g` 即可安装
+#   - 额外创建 GitHub Release，附各平台单文件二进制
+#
+# 为什么用标签触发而不是手动：标签本身就是「发布」这一动作的声明。
+# 手动触发容易忘记同步版本号，导致标签与包内容不一致。
+name: 正式发布
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  # 需要写权限创建 Release
+  contents: write
+
+env:
+  CGO_ENABLED: '0'
+
+jobs:
+  # 标签是唯一真源：先校验它与 package.json 是否一致，
+  # 不一致就中止。否则会出现「v0.2.0 的标签里装着 0.1.0 的包」这种
+  # 极难排查的问题。
+  validate:
+    name: 校验版本一致性
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 校验标签与 package.json 版本
+        id: check
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          # 去掉前缀 v：v0.2.0 → 0.2.0
+          VERSION="${TAG#v}"
+          PKG=$(node -p "require('./apps/mcp/package.json').version")
+
+          echo "标签版本：$VERSION"
+          echo "包版本：  $PKG"
+
+          if [ "$VERSION" != "$PKG" ]; then
+            echo "::error::标签 $TAG 与 apps/mcp/package.json 的 $PKG 不一致。请先执行 node scripts/set-version.mjs $VERSION 并提交。"
+            exit 1
+          fi
+
+          # 语义化版本格式校验，防止打成 v1 或 v1.2 这类标签
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::标签 $TAG 不是合法的语义化版本"
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # 同时核对 5 个平台包版本，漏改任何一个都会让 npm 安装失败
+      - name: 校验平台包版本
+        run: |
+          VERSION="${{ steps.check.outputs.version }}"
+          FAIL=0
+          for f in apps/mcp/platforms/*/package.json; do
+            V=$(node -p "require('./$f').version")
+            if [ "$V" != "$VERSION" ]; then
+              echo "::error::$f 版本为 $V，应为 $VERSION"
+              FAIL=1
+            fi
+          done
+          [ "$FAIL" -eq 0 ] && echo "全部平台包版本一致"
+
+  build:
+    name: 构建与发布
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/web/go.mod
+          cache-dependency-path: apps/web/go.sum
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 发布前全量检查
+        run: |
+          pnpm build:ui
+          pnpm lint
+          (cd apps/web && go test ./...)
+
+      - name: 编译全部平台二进制
+        run: node apps/mcp/scripts/build-binaries.mjs
+
+      - name: 冒烟测试
+        run: node apps/mcp/scripts/smoke.mjs
+
+      # 正式版产物：带版本号的单文件二进制，供不便装 Node 的用户直接下载
+      - name: 构建单文件发布产物
+        run: node scripts/build-release.mjs
+
+      # 顺序同样是「先平台包、后主包」
+      - name: 发布平台包
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for dir in apps/mcp/platforms/*/; do
+            echo "── 发布 $dir"
+            (cd "$dir" && npm publish --access public)
+          done
+
+      - name: 发布主包
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        working-directory: apps/mcp
+        run: npm publish --access public
+
+      # Release 说明优先取标签注解，没有注解时用提交信息，
+      # 让发布页有可读内容而不是空白
+      - name: 生成 Release 说明
+        id: notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          BODY=$(git tag -l --format='%(contents)' "$TAG")
+          if [ -z "$(echo "$BODY" | tr -d '[:space:]')" ]; then
+            BODY=$(git log -1 --pretty=%B)
+          fi
+          {
+            echo "## 安装"
+            echo ""
+            echo '```bash'
+            echo "npm i -g cloudflare-manager-mcp@${{ needs.validate.outputs.version }}"
+            echo '```'
+            echo ""
+            echo "或从下方 Assets 下载对应平台的单文件二进制（免 Node）。"
+            echo ""
+            echo "## 变更"
+            echo ""
+            echo "$BODY"
+          } > /tmp/release-notes.md
+          cat /tmp/release-notes.md
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: v${{ needs.validate.outputs.version }}
+          body_path: /tmp/release-notes.md
+          draft: false
+          prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
+          files: |
+            dist/release/*
+          fail_on_unmatched_files: true

@@ -1,0 +1,158 @@
+# 快照发布：产出可用于验证的预发布版本，不占用 latest 标签。
+#
+# 用途：PR 阶段想装到真机上验证、或给他人试用，又不希望污染正式版本线。
+#
+# 三个关键约束：
+#   1. 只手动触发。快照不该随「合并到 master」自动发生——那会让
+#      npm 上堆满无人使用的版本，且每次都要跑满多平台构建。
+#   2. 发布到 `snapshot` 标签而非 `latest`。这样 `npm i -g cloudflare-manager-mcp`
+#      仍装正式版，尝鲜者必须显式 `@snapshot`。
+#   3. 版本号带时间戳与提交短哈希，保证唯一（npm 不允许重复发布同一版本）
+#      且能从版本号直接定位到源码状态。
+name: 快照发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要构建的分支/标签/提交（留空则用当前分支）'
+        required: false
+        type: string
+      dry_run:
+        description: '仅构建并上传制品，不发布到 npm'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: snapshot-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: '0'
+
+jobs:
+  # 先跑完整检查：快照也是要给人装的，带着失败测试发出去会浪费时间
+  verify:
+    name: 发布前检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/web/go.mod
+          cache-dependency-path: apps/web/go.sum
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:ui
+      - run: pnpm lint
+
+      - name: Go 测试
+        working-directory: apps/web
+        run: go test ./...
+
+  build:
+    name: 构建与发布快照
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          # registry-url 让 setup-node 写入 .npmrc 的 registry 配置，
+          # 后续 npm publish 才能识别 NODE_AUTH_TOKEN
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/web/go.mod
+          cache-dependency-path: apps/web/go.sum
+
+      - run: pnpm install --frozen-lockfile
+
+      # 快照版本：基础版本来自 package.json，拼接日期与提交短哈希。
+      # 用 UTC 日期避免跨时区导致同一提交产生不同版本号。
+      - name: 计算快照版本
+        id: ver
+        run: |
+          BASE=$(node -p "require('./apps/mcp/package.json').version" | sed 's/-.*//')
+          STAMP=$(date -u +%Y%m%d%H%M%S)
+          SHA=$(git rev-parse --short HEAD)
+          VERSION="${BASE}-snapshot.${STAMP}.${SHA}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "快照版本：$VERSION"
+
+      - name: 同步所有包版本
+        run: node scripts/set-version.mjs ${{ steps.ver.outputs.version }}
+
+      - name: 构建前端
+        run: pnpm build:ui
+
+      - name: 编译全部平台二进制
+        run: node apps/mcp/scripts/build-binaries.mjs
+
+      # 冒烟测试必须在打包前跑：它会用真实二进制验证 launcher 转发与
+      # MCP stdio 协议。此处只在 linux-x64 上验证（runner 即该平台）。
+      - name: 冒烟测试
+        run: node apps/mcp/scripts/smoke.mjs
+
+      # 平台包必须先发：主包依赖它们，顺序反了会因「找不到匹配版本」失败
+      - name: 发布平台包到 snapshot 标签
+        if: ${{ !inputs.dry_run }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for dir in apps/mcp/platforms/*/; do
+            echo "── 发布 $dir"
+            (cd "$dir" && npm publish --access public --tag snapshot)
+          done
+
+      - name: 发布主包到 snapshot 标签
+        if: ${{ !inputs.dry_run }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        working-directory: apps/mcp
+        run: npm publish --access public --tag snapshot
+
+      # 即使不发布 npm，也上传二进制供手动下载验证
+      - name: 上传二进制制品
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-binaries-${{ steps.ver.outputs.version }}
+          path: apps/mcp/platforms/*/bin/cloudflare-manager*
+          retention-days: 14
+
+      - name: 汇总
+        run: |
+          echo "### 快照发布完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 版本：\`${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "- npm：**未发布**（dry_run）" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- 安装：\`npm i -g cloudflare-manager-mcp@${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
