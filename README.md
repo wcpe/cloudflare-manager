@@ -219,22 +219,42 @@ Node 薄壳：每次调用都要先启动 Node 再转发生 Go 进程，多出�
 如果不需要这个壳，可以直接用单文件二进制：
 
 ```bash
-# 1. 构建（Windows 上可交叉编译全部平台）
-pnpm build:release
-# 产物在 dist/release/，如 cloudflare-manager-win32-x64-v0.1.0.exe
-
-# 2. 放入 PATH 后直接使用
-cloudflare-manager-win32-x64-v0.1.0.exe tunnels 我的账户
+# 从 Releases 下载对应平台的文件后，执行一次 install：
+cloudflare-manager-win32-x64-v0.1.0.exe install
+# 之后在任意目录都能直接用
+cfm help
 ```
+
+`install` 会把自己复制到固定的用户级目录并接入 PATH：
+
+| 平台    | 安装位置                                        |
+| ------- | ----------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\cloudflare-manager\bin\cfm.exe` |
+| Unix    | `~/.local/bin/cfm`                              |
+
+Windows 上自动写入**用户级** PATH（无需管理员，不影响其他用户）；
+Unix 上只做检查并提示需要添加的那一行，不擅自改写 shell 配置文件。
+
+不再需要时执行 `cfm uninstall`，会删除文件并移除 PATH 条目。
+
+> **为什么建议 install 而不是直接双击或放桌面**
+>
+> 直接双击 exe 只会弹出一个控制台窗口，打印帮助后立刻关闭——来得及看清内容的时间都没有。
+> 它是命令行工具，需要有终端才能用。
+>
+> 另外，`cfm autostart` 登记的是**当前可执行文件的绝对路径**。如果直接运行「下载」目录里的文件，
+> 一旦清理下载目录，已登记的自启就会失效。`install` 之后路径固定在用户目录，
+> 不会再因为挪动文件而坏掉。
 
 两者是**同一个 Go 二进制**，行为完全一致，只是分发通道不同：
 
-|          | npm 安装                         | 单文件二进制   |
-| -------- | -------------------------------- | -------------- |
-| 安装方式 | `npm i -g`                       | 下载后放 PATH  |
-| 启动开销 | 多一层 Node（约 0.5s）           | 无             |
-| 自动更新 | `npm update -g`                  | 手动替换       |
-| 命令名   | `cfm` / `cloudflare-manager-mcp` | 文件本身的名字 |
+|          | npm 安装                         | 单文件二进制 + install |
+| -------- | -------------------------------- | ---------------------- |
+| 安装方式 | `npm i -g`                       | 下载后 `install`       |
+| 启动开销 | 多一层 Node（约 0.5s）           | 无                     |
+| 自动更新 | `npm update -g`                  | 重新下载并 install     |
+| 命令名   | `cfm` / `cloudflare-manager-mcp` | `cfm`                  |
+| 自启路径 | npm 全局目录（升级会变）         | 用户目录（稳定）       |
 
 > 为什么 npm 包不能直接指向裸 exe：npm 为 `bin` 生成的启动脚本（`cfm`、
 > `cfm.cmd`、`cfm.ps1`）会把入口硬编码成 `node <js>`，因此「省掉 Node」
@@ -335,6 +355,8 @@ CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 | `cfm autostart enable`         | 登记开机自启，登录时自动 `start`                      |
 | `cfm autostart disable`        | 取消开机自启                                          |
 | `cfm autostart status`         | 查看是否已登记                                        |
+| `cfm install`                  | 安装到标准目录并接入用户 PATH                         |
+| `cfm uninstall`                | 从标准目录移除并清理 PATH                             |
 | `cfm mcp`                      | MCP stdio 服务，供本地客户端当子进程启动              |
 | `cfm accounts`                 | 列出本机账户（token 脱敏）                            |
 | `cfm tunnels [account]`        | 实时查询 Tunnel                                       |
