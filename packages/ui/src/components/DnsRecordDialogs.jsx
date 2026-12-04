@@ -64,15 +64,7 @@ const EMPTY_FORM = {
 
 // 新建 / 编辑 DNS 记录的对话框。
 // mode=create 时全部字段可填；mode=edit 时预填现有值，只提交改动过的字段。
-export function DnsRecordDialog({
-  open,
-  mode,
-  accountName,
-  zone,
-  record,
-  onClose,
-  onSaved,
-}) {
+export function DnsRecordDialog({ open, mode, accountName, zone, record, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -300,14 +292,7 @@ export function DnsRecordDialog({
 }
 
 // 删除 DNS 记录的确认对话框。删除是真实改动线上解析，要求输入记录名确认。
-export function DeleteDnsRecordDialog({
-  open,
-  accountName,
-  zone,
-  record,
-  onClose,
-  onDeleted,
-}) {
+export function DeleteDnsRecordDialog({ open, accountName, zone, record, onClose, onDeleted }) {
   const [confirmText, setConfirmText] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -344,9 +329,7 @@ export function DeleteDnsRecordDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>删除 DNS 记录</DialogTitle>
-          <DialogDescription>
-            此操作会立即删除线上解析，不可撤销。
-          </DialogDescription>
+          <DialogDescription>此操作会立即删除线上解析，不可撤销。</DialogDescription>
         </DialogHeader>
 
         {record ? (

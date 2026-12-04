@@ -168,7 +168,9 @@ export function NotificationsPage({ onUnauthorized, onPickAccount }) {
             </p>
           </div>
           <Button size="sm" onClick={handleInspect} disabled={inspecting || data?.inspecting}>
-            <RefreshCwIcon className={inspecting || data?.inspecting ? 'animate-spin' : undefined} />
+            <RefreshCwIcon
+              className={inspecting || data?.inspecting ? 'animate-spin' : undefined}
+            />
             {inspecting ? '巡检中…' : '立即巡检'}
           </Button>
         </div>

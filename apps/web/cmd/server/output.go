@@ -36,6 +36,8 @@ func printUsage(w io.Writer) {
   cloudflare-manager stop   [--port N] [--bind ...]                停止后台服务
   cloudflare-manager status [--port N] [--bind ...]                查看后台状态
   cloudflare-manager autostart <enable|disable|status>             开机自启登记
+  cloudflare-manager install [--force]  安装到标准目录并加入用户 PATH
+  cloudflare-manager uninstall [--force] 从标准目录移除
   cloudflare-manager serve  [--port N] [--bind ...]                前台启动（日志打终端）
   cloudflare-manager mcp                MCP stdio 服务（stdin/stdout 上收发 JSON-RPC）
   cloudflare-manager accounts           列出本机配置的账户（token 已脱敏）
@@ -63,6 +65,20 @@ func printUsage(w io.Writer) {
   macOS 写 ~/Library/LaunchAgents，均无需管理员/root 权限。
   注意：登记的是可执行文件绝对路径。通过 npm 安装时该路径位于
   npm 全局目录内，升级或切换 Node 版本后需重新执行 enable。
+
+安装到标准目录（install / uninstall）：
+  从 GitHub Release 下载的单文件二进制，建议执行一次 install：
+  它会把自己复制到固定的用户级目录并接入 PATH，之后在任意位置
+  都能直接敲 cfm。
+    Windows  %%LOCALAPPDATA%%\cloudflare-manager\bin\cfm.exe
+    Unix     ~/.local/bin/cfm
+  不装也可以，直接敲完整路径运行；但那个路径一旦被挪动，
+  已登记的开机自启就会失效——install 之后路径稳定，不会有这个问题。
+  Windows 会自动写入用户 PATH（不需要管理员）；Unix 只做检查并
+  提示需要添加的那一行，不擅自改写 shell 配置文件。
+  安装时会记录归属，uninstall 只删自己装的那一个；目标位置若已有
+  无法确认归属的同名文件，install / uninstall 都会中止，确认要
+  覆盖或删除时加 --force。
 
 环境变量：
   CF_WEB_ADDR       HTTP 监听地址（完整 host:port），优先于 CF_PORT/CF_BIND

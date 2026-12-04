@@ -1,9 +1,4 @@
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ClockIcon,
-  HistoryIcon,
-} from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, ClockIcon, HistoryIcon } from 'lucide-react'
 import { api } from '@/api'
 import { useAsyncData } from '@/lib/useAsyncData'
 import { Badge } from '@/components/ui/badge'
@@ -118,8 +113,7 @@ export function SnapshotDiffCard({ account, refreshToken = 0 }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-1">
           <p className="text-xs text-muted-foreground">
-            已有 1 份快照（{formatTime(diff.currentAt)}）。
-            再刷新一次就能看到变化了。
+            已有 1 份快照（{formatTime(diff.currentAt)}）。 再刷新一次就能看到变化了。
           </p>
         </CardContent>
       </Card>
@@ -231,9 +225,7 @@ export function SnapshotHistoryList({ account, limit = 20, refreshToken = 0 }) {
 
   if (list.length === 0) {
     return (
-      <p className="text-xs text-muted-foreground">
-        还没有快照记录。每次刷新都会追加一条。
-      </p>
+      <p className="text-xs text-muted-foreground">还没有快照记录。每次刷新都会追加一条。</p>
     )
   }
 

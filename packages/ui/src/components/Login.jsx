@@ -35,9 +35,7 @@ export function Login({ onSuccess }) {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Cloudflare 多账户管理</CardTitle>
-          <CardDescription>
-            请登录以继续。首次启动的初始密码见服务端启动日志。
-          </CardDescription>
+          <CardDescription>请登录以继续。首次启动的初始密码见服务端启动日志。</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">

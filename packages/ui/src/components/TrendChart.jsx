@@ -58,7 +58,9 @@ export function TrendChart({ points, className = '' }) {
 
   if (!points || points.length === 0) {
     return (
-      <div className={`flex h-44 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground ${className}`}>
+      <div
+        className={`flex h-44 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground ${className}`}
+      >
         该时间范围内没有流量数据
       </div>
     )
@@ -93,7 +95,9 @@ export function TrendChart({ points, className = '' }) {
         </div>
         <span className="ml-auto text-[11px] text-muted-foreground">
           合计 {active.format(sum)}
-          {hovered ? ` · ${hovered.date.slice(0, 10)}: ${active.format(Number(hovered[metric]) || 0)}` : ''}
+          {hovered
+            ? ` · ${hovered.date.slice(0, 10)}: ${active.format(Number(hovered[metric]) || 0)}`
+            : ''}
         </span>
       </div>
 
@@ -161,11 +165,7 @@ export function TrendChart({ points, className = '' }) {
             />
             <circle
               cx={xOf(hover)}
-              cy={
-                PAD.top +
-                innerH -
-                ((Number(points[hover][metric]) || 0) / max) * innerH
-              }
+              cy={PAD.top + innerH - ((Number(points[hover][metric]) || 0) / max) * innerH}
               r="3"
               className="fill-primary stroke-background"
               strokeWidth="1.5"

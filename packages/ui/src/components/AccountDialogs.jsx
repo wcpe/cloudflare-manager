@@ -1,10 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  ChevronDownIcon,
-  ExternalLinkIcon,
-  EyeIcon,
-  EyeOffIcon,
-} from 'lucide-react'
+import { ChevronDownIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
 import { accountsAdmin } from '@/accountsAdmin'
 import { ApiError } from '@/api'
 import { notifier } from '@/components/NotificationCenter'
@@ -145,7 +140,13 @@ function SingleAccountForm({ onClose, onSaved }) {
     setSaving(true)
     try {
       await accountsAdmin.create({
-        name, token, accountId, note, remark, loginEmail, loginPassword,
+        name,
+        token,
+        accountId,
+        note,
+        remark,
+        loginEmail,
+        loginPassword,
       })
       notifier.success('账户已添加', name)
       onSaved()
@@ -358,9 +359,7 @@ function BulkImportForm({ onClose, onSaved }) {
           className="min-h-40 font-mono text-xs"
         />
         <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>
-            列顺序：名称, token, account_id（可选）, 备注（可选）
-          </span>
+          <span>列顺序：名称, token, account_id（可选）, 备注（可选）</span>
           <span>
             {parsed.valid > 0 ? `已解析 ${parsed.valid} 条` : ''}
             {parsed.invalid > 0 ? ` · ${parsed.invalid} 行有误` : ''}
@@ -394,7 +393,9 @@ function BulkImportForm({ onClose, onSaved }) {
                       )}
                     </TableCell>
                     <TableCell className="p-2 font-mono text-[11px]">
-                      {item.token ? maskToken(item.token) : (
+                      {item.token ? (
+                        maskToken(item.token)
+                      ) : (
                         <span className="text-destructive">缺失</span>
                       )}
                     </TableCell>
@@ -417,9 +418,7 @@ function BulkImportForm({ onClose, onSaved }) {
               {parsed.errors.slice(0, 5).map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
-              {parsed.errors.length > 5 ? (
-                <li>还有 {parsed.errors.length - 5} 行…</li>
-              ) : null}
+              {parsed.errors.length > 5 ? <li>还有 {parsed.errors.length - 5} 行…</li> : null}
             </ul>
           </AlertDescription>
         </Alert>
@@ -790,8 +789,8 @@ export function EditAccountDialog({ open, account, onClose, onSaved }) {
           <div className="flex flex-col gap-2">
             <Label>Cloudflare 登录凭据（明文备忘）</Label>
             <p className="text-[11px] text-muted-foreground">
-              仅用于日后登录 Cloudflare 控制台时查阅。API 调用不需要账号密码，
-              它和上面的 API Token 是两回事。
+              仅用于日后登录 Cloudflare 控制台时查阅。API 调用不需要账号密码， 它和上面的 API
+              Token 是两回事。
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
               <Input
@@ -957,10 +956,7 @@ function TokenHelper() {
   const [preset, setPreset] = useState('full')
   const [tokenKind, setTokenKind] = useState('user')
 
-  const url =
-    tokenKind === 'account'
-      ? buildAccountTokenURL(preset)
-      : buildUserTokenURL(preset)
+  const url = tokenKind === 'account' ? buildAccountTokenURL(preset) : buildUserTokenURL(preset)
 
   const set = PERMISSION_SETS[preset]
 
@@ -1002,9 +998,7 @@ function TokenHelper() {
               <Label className="text-[11px]">权限预设</Label>
               <Select value={preset} onValueChange={setPreset}>
                 <SelectTrigger className="h-8">
-                  <SelectValue>
-                    {(v) => PERMISSION_SETS[v]?.label ?? v}
-                  </SelectValue>
+                  <SelectValue>{(v) => PERMISSION_SETS[v]?.label ?? v}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {Object.entries(PERMISSION_SETS).map(([key, val]) => (
@@ -1030,8 +1024,7 @@ function TokenHelper() {
             size="sm"
             onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
           >
-            <ExternalLinkIcon />
-            在 Cloudflare 打开创建页
+            <ExternalLinkIcon />在 Cloudflare 打开创建页
           </Button>
 
           {tokenKind === 'account' ? (
@@ -1042,8 +1035,7 @@ function TokenHelper() {
           ) : null}
 
           <div className="text-[11px] text-muted-foreground">
-            创建页已预填权限。登录后确认创建 → 复制 token → 回到这里粘贴。
-            也可以
+            创建页已预填权限。登录后确认创建 → 复制 token → 回到这里粘贴。 也可以
             <button
               type="button"
               className="mx-1 text-primary underline-offset-2 hover:underline"

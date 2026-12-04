@@ -170,8 +170,8 @@ export function R2CredentialDialog({ open, account, credential, onClose, onChang
             R2 存储凭据
           </DialogTitle>
           <DialogDescription>
-            为 {account?.name} 配置 Cloudflare R2 的 S3 兼容凭据。
-            它与 API Token 是两套独立的凭据，只能用于读写存储桶对象。
+            为 {account?.name} 配置 Cloudflare R2 的 S3 兼容凭据。 它与 API Token
+            是两套独立的凭据，只能用于读写存储桶对象。
           </DialogDescription>
         </DialogHeader>
 
@@ -208,7 +208,9 @@ export function R2CredentialDialog({ open, account, credential, onClose, onChang
                 type={revealSecret ? 'text' : 'password'}
                 value={secretKey}
                 onChange={(e) => setSecretKey(e.target.value)}
-                placeholder={hasExisting ? '（已保存，留空则不变）' : '粘贴你的 Secret Access Key'}
+                placeholder={
+                  hasExisting ? '（已保存，留空则不变）' : '粘贴你的 Secret Access Key'
+                }
                 className="font-mono text-xs"
               />
               <Button
@@ -250,9 +252,7 @@ export function R2CredentialDialog({ open, account, credential, onClose, onChang
               }
               className="font-mono text-xs"
             />
-            <p className="text-xs text-muted-foreground">
-              留空会按 account_id 自动生成。
-            </p>
+            <p className="text-xs text-muted-foreground">留空会按 account_id 自动生成。</p>
           </div>
 
           <div className="grid gap-1.5">

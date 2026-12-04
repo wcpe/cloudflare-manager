@@ -90,6 +90,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runStatus(rest, stdout, stderr)
 	case "autostart":
 		return runAutostart(rest, stdout, stderr)
+	case "install":
+		return runInstall(rest, stdout, stderr)
+	case "uninstall":
+		return runUninstall(rest, stdout, stderr)
 	case "mcp", "stdio":
 		return runMCP(stdin, stdout, stderr)
 	case "accounts":
@@ -122,7 +126,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // 只有 mcp / version / help 这类命令完全不带参数。
 func acceptsAnyArgs(command string) bool {
 	switch command {
-	case "tunnels", "abuse", "serve", "start", "stop", "status", "autostart":
+	case "tunnels", "abuse", "serve", "start", "stop", "status", "autostart",
+		"install", "uninstall":
 		return true
 	default:
 		return false

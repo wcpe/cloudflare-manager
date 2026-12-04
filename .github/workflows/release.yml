@@ -1,0 +1,371 @@
+# 正式发布：推送 v* 标签时触发，产出 npm 正式版与 GitHub Release。
+#
+# 与快照工作流的区别：
+#   - 版本号来自标签（v0.2.0 → 0.2.0），不是自动拼接
+#   - 发布到 npm 的 `latest` 标签，普通 `npm i -g` 即可安装
+#   - 额外创建 GitHub Release，附各平台单文件二进制
+#
+# 为什么用标签触发而不是手动：标签本身就是「发布」这一动作的声明。
+# 手动触发容易忘记同步版本号，导致标签与包内容不一致。
+name: 正式发布
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  # 工作流级只给最小权限。
+  #
+  # 发布身份（id-token 与 contents: write）不下放到这一层：标签触发时
+  # 执行的 YAML 来自标签提交本身，workflow 级权限会让「任何能推标签的人」
+  # 顺手拿到发布凭据。改为只在需要它的 job 上单独声明（见 build 任务），
+  # 而那个 job 同时绑定了需要人工审批的 release environment。
+  contents: read
+
+env:
+  CGO_ENABLED: '0'
+
+jobs:
+  # 标签是唯一真源：先校验它与 package.json 是否一致，
+  # 不一致就中止。否则会出现「v0.2.0 的标签里装着 0.1.0 的包」这种
+  # 极难排查的问题。
+  validate:
+    name: 校验版本一致性
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      dist_tag: ${{ steps.check.outputs.dist_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # 需要完整历史与分支信息来判断标签提交是否已在默认分支上
+          fetch-depth: 0
+
+      # 只有「已合并进 master 的提交」才允许发正式版。
+      # 否则任何能推 v* 标签的人（即使没有合并权限）都能绕过评审发布。
+      - name: 校验标签提交已在默认分支上
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$BASE_REF"; then
+            echo "标签提交已在 origin/$BASE_REF 上"
+            exit 0
+          fi
+          echo "::error::标签 $GITHUB_REF_NAME 指向的提交 $GITHUB_SHA 不在 $BASE_REF 上。正式发布只接受已合并进 $BASE_REF 的提交，请先把改动合入 $BASE_REF 再在合并后的提交上打标签。"
+          exit 1
+
+      # GitHub 执行的是「标签提交里的工作流文件」，而不是默认分支上的版本，
+      # 所以上面那段检查可以被能推标签的人改掉——它只是版本一致性校验，
+      # 不构成权限边界。真正的边界是 release environment 的人工审批
+      # （见 build 任务）：未经审批，OIDC 与 NPM_TOKEN 都不会下发。
+      #
+      # 这里不强制「工作流必须与默认分支最新版逐字节相同」：那会让
+      # 「给已合并的旧提交补打标签」变得不可能——只要默认分支后来改过
+      # 发布工作流，原提交就再也发不出去，而它当初是通过评审的。
+      #
+      # 改为记录审计信息：把本工作流文件的摘要与标签提交打进日志与
+      # 步骤摘要，审批人据此核对「即将发布的到底是哪份工作流」。
+      - name: 记录工作流来源（供环境审批核对）
+        run: |
+          WORKFLOW=".github/workflows/release.yml"
+          SHA=$(sha256sum "$WORKFLOW" | cut -d' ' -f1)
+          echo "触发标签：$GITHUB_REF_NAME"
+          echo "标签提交：$GITHUB_SHA"
+          echo "release.yml 的 SHA256：$SHA"
+          {
+            echo "### 正式发布待审批"
+            echo ""
+            echo "- 标签：\`$GITHUB_REF_NAME\`"
+            echo "- 提交：\`$GITHUB_SHA\`"
+            echo "- 工作流文件 SHA256：\`$SHA\`"
+            echo ""
+            echo "请确认该提交已通过评审；审批通过后才会下发发布凭据。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 校验标签与 package.json 版本
+        id: check
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          # 去掉前缀 v：v0.2.0 → 0.2.0
+          VERSION="${TAG#v}"
+          PKG=$(node -p "require('./apps/mcp/package.json').version")
+
+          echo "标签版本：$VERSION"
+          echo "包版本：  $PKG"
+
+          if [ "$VERSION" != "$PKG" ]; then
+            echo "::error::标签 $TAG 与 apps/mcp/package.json 的 $PKG 不一致。请先执行 node scripts/set-version.mjs $VERSION 并提交。"
+            exit 1
+          fi
+
+          # 语义化版本格式校验，防止打成 v1 或 v1.2 这类标签
+          if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::标签 $TAG 不是合法的语义化版本"
+            exit 1
+          fi
+
+          # dist-tag：npm 拒绝「隐式使用默认标签」发布预发布版本，
+          # 因此 1.2.3-rc.1 这类版本必须显式指定 latest 之外的标签。
+          # 稳定版仍发 latest；预发布发 next，避免用户装到候选版本。
+          case "$VERSION" in
+            *-*) DIST_TAG=next ;;
+            *)   DIST_TAG=latest ;;
+          esac
+          echo "dist-tag：$DIST_TAG"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+
+      # 同时核对 5 个平台包版本，漏改任何一个都会让 npm 安装失败
+      - name: 校验平台包版本
+        run: |
+          VERSION="${{ steps.check.outputs.version }}"
+          FAIL=0
+          for f in apps/mcp/platforms/*/package.json; do
+            V=$(node -p "require('./$f').version")
+            if [ "$V" != "$VERSION" ]; then
+              echo "::error::$f 版本为 $V，应为 $VERSION"
+              FAIL=1
+            fi
+          done
+          [ "$FAIL" -eq 0 ] && echo "全部平台包版本一致"
+
+      # npm 的可信发布校验 repository.url 与触发仓库是否一致。
+      # 平台包各有独立清单、不继承主包字段，漏写会导致
+      # 「第一个平台包就被注册表拒绝」，且报错信息很不直观，
+      # 所以在这里提前挡住。
+      - name: 校验包的仓库地址
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const want = "git+https://github.com/" + process.env.GITHUB_REPOSITORY + ".git";
+            const dirs = ["apps/mcp"].concat(
+              fs.readdirSync("apps/mcp/platforms").map(
+                (d) => path.join("apps/mcp/platforms", d)
+              )
+            );
+            let fail = 0;
+            for (const dir of dirs) {
+              const file = path.join(dir, "package.json");
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              const url = pkg.repository && pkg.repository.url;
+              if (url !== want) {
+                console.error(
+                  `::error file=${file}::${pkg.name} 的 repository.url 为 ${url || "(缺失)"}，应为 ${want}`
+                );
+                fail = 1;
+              }
+            }
+            if (fail) process.exit(1);
+            console.log(`6 个包的 repository.url 均指向 ${want}`);
+          '
+
+  build:
+    name: 构建与发布
+    needs: validate
+    runs-on: ubuntu-latest
+    # 发布身份只在这个 job 上声明，且它绑定了需要人工审批的 environment。
+    #
+    # 这解决了「标签提交里的工作流文件由推标签者控制」的问题：
+    # 无论对方怎么改写 YAML，id-token 与 contents: write 都要先过审批才下发，
+    # 而审批人看到的是本次发布的标签、提交与工作流摘要。
+    permissions:
+      # 创建 GitHub Release 需要写权限
+      contents: write
+      # OIDC 可信发布必需：允许 Actions 为该 job 签发身份令牌，
+      # npm CLI 用它换取短期发布凭据。缺了会报 ENEEDAUTH。
+      id-token: write
+    # 环境（Environment）是这里唯一不可绕过的边界。
+    #
+    # 标签触发时，GitHub 执行的是标签提交里的工作流文件，因此
+    # 「检查工作流自身没被改过」只是留痕，不是权限边界。真正起作用的是
+    # environment：
+    #   1. 它可以在仓库设置里要求人工审批（Required reviewers）；
+    #   2. environment secret 与环境级 OIDC 只在获批后才下发。
+    # 因此即使有人推了一个改过工作流的标签，没有审批也拿不到发布凭据。
+    #
+    # 仓库侧需要做一次性配置（见 .github/CICD.md）：创建名为 release 的
+    # environment，并勾选 Required reviewers。
+    environment: release
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      # Node 22 自带的 npm 是 10.9.x，而 OIDC 可信发布
+      # （Trusted Publishing，靠 id-token 换短期凭证）
+      # 要求 npm >= 11.5.1。版本不够时 npm 不认识该流程，
+      # 会直接回退成匿名发布并以 E401/E403 失败。
+      # 因此这里显式升级，并打印版本便于排查。
+      - name: 升级 npm（OIDC 可信发布要求 >= 11.5.1）
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node -e '
+            const min = [11, 5, 1];
+            const cur = require("child_process")
+              .execSync("npm --version").toString().trim().split(".").map(Number);
+            for (let i = 0; i < 3; i++) {
+              if (cur[i] > min[i]) break;
+              if (cur[i] < min[i]) {
+                console.error(`npm ${cur.join(".")} 低于要求的 ${min.join(".")}`);
+                process.exit(1);
+              }
+            }
+            console.log(`npm ${cur.join(".")} 满足 OIDC 发布要求`);
+          '
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/web/go.mod
+          cache-dependency-path: apps/web/go.sum
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 发布前全量检查
+        run: |
+          pnpm build:ui
+          pnpm lint
+          (cd apps/web && go test ./...)
+
+      - name: 编译全部平台二进制
+        run: node apps/mcp/scripts/build-binaries.mjs
+
+      - name: 冒烟测试
+        run: node apps/mcp/scripts/smoke.mjs
+
+      # 正式版产物：带版本号的单文件二进制，供不便装 Node 的用户直接下载
+      - name: 构建单文件发布产物
+        run: node scripts/build-release.mjs
+
+      # ── 发布认证：自动选择模式 ──────────────────────────
+      #
+      # 两种模式并存，按是否配置了 NPM_TOKEN 自动切换，无需改代码：
+      #
+      #   A. OIDC 可信发布（首选）
+      #      没配 NPM_TOKEN 时走这条。npm CLI 会自动读取 GitHub Actions
+      #      提供的 OIDC 身份并换取短期凭据，不需要任何长期 secret。
+      #      前提：6 个包都要在 npmjs.com 各自配好 Trusted Publisher，
+      #      且 workflow 填 release.yml、owner=wcpe、repo=cloudflare-manager。
+      #      优点：凭据 1 天期、无法被提取、自动生成 provenance 证明。
+      #
+      #   B. NPM_TOKEN（引导用）
+      #      首次发布时包还不存在于 registry，而可信发布只能在
+      #      「包设置页」配置——没有包就没有设置页。因此首个版本
+      #      必须用 token 发布，之后再到 npm 配置可信发布并删掉 secret，
+      #      届时本工作流会自动切到 A。
+      #
+      # 判断依据用 env 而非 secrets 直接做 if 条件：secrets 在 if 表达式里
+      # 不能直接引用，先落到 env 再判断是 GitHub Actions 的通行做法。
+      - name: 判断发布认证方式
+        id: auth
+        env:
+          HAS_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
+            echo "使用 NPM_TOKEN 发布（引导模式）"
+          else
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+            echo "使用 OIDC 可信发布"
+          fi
+
+      # OIDC 模式不需要 NODE_AUTH_TOKEN，但要确保 npmrc 里没有残留的
+      # 认证配置，否则 npm 会优先用那个失效的 token 而不是 OIDC。
+      - name: 清理 npm 认证配置（OIDC 模式）
+        if: steps.auth.outputs.mode == 'oidc'
+        run: rm -f "$HOME/.npmrc" .npmrc
+
+      # 打包与发布分开：先用 pnpm 打出 tgz（workspace:* 的替换只有 pnpm 会做），
+      # 再用 npm 发布这些 tgz。
+      #
+      # 这么做换来两个性质：
+      #   1. 可重入——发布中途失败后重跑，已成功上传的包按「注册表里已有同版本
+      #      且内容一致」跳过，不会因「同版本已存在」卡死在第一个包上。
+      #   2. 显式 dist-tag——npm 拒绝隐式使用 latest 发布预发布版本，
+      #      因此 1.2.3-rc.1 必须带 --tag next，否则第一个包就失败。
+      - name: 打包六个包
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          mkdir -p dist
+          node -e '
+            const { readdirSync, readFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const { execFileSync } = require("node:child_process");
+
+            const version = process.env.VERSION;
+            const out = join(process.cwd(), "dist");
+            const dirs = ["apps/mcp"].concat(
+              readdirSync("apps/mcp/platforms").map((d) => join("apps/mcp/platforms", d))
+            );
+            for (const dir of dirs) {
+              const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+              if (pkg.version !== version) {
+                console.error(`${dir} 版本为 ${pkg.version}，期望 ${version}`);
+                process.exit(1);
+              }
+              execFileSync("pnpm", ["pack", "--pack-destination", out], {
+                cwd: dir,
+                stdio: "inherit",
+              });
+            }
+            console.log(`已打包 ${dirs.length} 个包`);
+          '
+
+      - name: 发布到 npm（可重入）
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          DIST_TAG: ${{ needs.validate.outputs.dist_tag }}
+          MAIN_PACKAGE: cloudflare-manager-mcp
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          node scripts/publish-dist.mjs
+
+      # Release 说明优先取标签注解，没有注解时用提交信息，
+      # 让发布页有可读内容而不是空白
+      - name: 生成 Release 说明
+        id: notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          BODY=$(git tag -l --format='%(contents)' "$TAG")
+          if [ -z "$(echo "$BODY" | tr -d '[:space:]')" ]; then
+            BODY=$(git log -1 --pretty=%B)
+          fi
+          {
+            echo "## 安装"
+            echo ""
+            echo '```bash'
+            echo "npm i -g cloudflare-manager-mcp@${{ needs.validate.outputs.version }}"
+            echo '```'
+            echo ""
+            echo "或从下方 Assets 下载对应平台的单文件二进制（免 Node）。"
+            echo ""
+            echo "## 变更"
+            echo ""
+            echo "$BODY"
+          } > /tmp/release-notes.md
+          cat /tmp/release-notes.md
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: v${{ needs.validate.outputs.version }}
+          body_path: /tmp/release-notes.md
+          draft: false
+          prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
+          files: |
+            dist/release/*
+          fail_on_unmatched_files: true

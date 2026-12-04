@@ -11,11 +11,11 @@
 
 pnpm monorepo，**一套账户数据，三种使用方式**：
 
-| 包 | 形态 | 技术栈 | 适用场景 |
-|---|---|---|---|
-| `apps/mcp` | **本地 MCP**（stdio） | Node.js（零依赖） | 日常在 AI 对话里直接管理 |
-| `apps/web` | **线上服务**（含内建 MCP） | Go + Gin + React（单二进制） | 部署到服务器，浏览器访问 + 远程 MCP |
-| `packages/ui` | 前端界面 | React + Tailwind v4 | 被 `apps/web` 内嵌 |
+| 包            | 形态                       | 技术栈                       | 适用场景                            |
+| ------------- | -------------------------- | ---------------------------- | ----------------------------------- |
+| `apps/mcp`    | **本地 MCP**（stdio）      | Node.js（零依赖）            | 日常在 AI 对话里直接管理            |
+| `apps/web`    | **线上服务**（含内建 MCP） | Go + Gin + React（单二进制） | 部署到服务器，浏览器访问 + 远程 MCP |
+| `packages/ui` | 前端界面                   | React + Tailwind v4          | 被 `apps/web` 内嵌                  |
 
 `apps/web` 与 `apps/mcp` **共用同一份 SQLite 数据库**（`data/cloudflare.db`），
 支持上百个账户、并发访问与事务回滚。在 Web 界面里录入的账户，本地 MCP 立即可见，
@@ -45,15 +45,15 @@ cfm stop
 
 这是本项目的核心设计，值得先看清：
 
-| | `apps/mcp`（本地 Node） | `apps/web` 的 `/mcp`（线上 Go） |
-|---|---|---|
-| 传输方式 | stdio（本地进程） | Streamable HTTP |
-| 部署 | 需要在本地跑 Node | 已在服务器上，无额外依赖 |
-| 认证 | 靠 MCP 客户端的进程信任 | Bearer token 或 Web 会话 |
-| 多账户 | `account` 参数切换 | `account` 参数切换（同样支持） |
-| 存储 | SQLite（与 Web 共用） | SQLite |
-| 工具 | 7 个，含 `cf_search` | 7 个，含 `cf_search` |
-| 用途 | **日常使用** | **部署后远程/团队使用** |
+|          | `apps/mcp`（本地 Node） | `apps/web` 的 `/mcp`（线上 Go） |
+| -------- | ----------------------- | ------------------------------- |
+| 传输方式 | stdio（本地进程）       | Streamable HTTP                 |
+| 部署     | 需要在本地跑 Node       | 已在服务器上，无额外依赖        |
+| 认证     | 靠 MCP 客户端的进程信任 | Bearer token 或 Web 会话        |
+| 多账户   | `account` 参数切换      | `account` 参数切换（同样支持）  |
+| 存储     | SQLite（与 Web 共用）   | SQLite                          |
+| 工具     | 7 个，含 `cf_search`    | 7 个，含 `cf_search`            |
+| 用途     | **日常使用**            | **部署后远程/团队使用**         |
 
 两者能力对等，区别只在部署形态、认证方式与存储后端。
 
@@ -109,11 +109,11 @@ CF_DATA_DIR=/opt/cloudflare-manager/data ./cloudflare-manager serve
 
 ## 环境要求
 
-| 工具 | 版本 | 用途 |
-|---|---|---|
-| Node.js | ≥ 20 | 本地 MCP 服务、pnpm |
-| pnpm | 10.x | workspace 依赖管理 |
-| Go | ≥ 1.21 | 线上 Web 服务 |
+| 工具    | 版本   | 用途                |
+| ------- | ------ | ------------------- |
+| Node.js | ≥ 20   | 本地 MCP 服务、pnpm |
+| pnpm    | 10.x   | workspace 依赖管理  |
+| Go      | ≥ 1.21 | 线上 Web 服务       |
 
 Go 的依赖不使用 pnpm，由 `go.mod` 管理。
 
@@ -169,10 +169,10 @@ level=INFO msg=已从旧账户文件导入 成功=2 跳过重名=0 源文件=/op
 
 **token 类型**：
 
-| 类型 | 前缀 | 多账户支持 |
-|---|---|---|
-| Account API Token | `cfat_` | 每账户各需一个，**必须显式填 `account_id`** |
-| User API Token | `cfut_` | 同身份下多账户可共用一个，`account_id` 可自动探测 |
+| 类型              | 前缀    | 多账户支持                                        |
+| ----------------- | ------- | ------------------------------------------------- |
+| Account API Token | `cfat_` | 每账户各需一个，**必须显式填 `account_id`**       |
+| User API Token    | `cfut_` | 同身份下多账户可共用一个，`account_id` 可自动探测 |
 
 **所需权限**：Account 级 `Cloudflare Tunnel: Edit` + `Account Settings: Read`；Zone 级 `DNS: Edit` + `Zone: Read`。
 
@@ -219,26 +219,73 @@ Node 薄壳：每次调用都要先启动 Node 再转发生 Go 进程，多出�
 如果不需要这个壳，可以直接用单文件二进制：
 
 ```bash
-# 1. 构建（Windows 上可交叉编译全部平台）
-pnpm build:release
-# 产物在 dist/release/，如 cloudflare-manager-win32-x64-v0.1.0.exe
-
-# 2. 放入 PATH 后直接使用
-cloudflare-manager-win32-x64-v0.1.0.exe tunnels 我的账户
+# 从 Releases 下载对应平台的文件后，执行一次 install：
+cloudflare-manager-win32-x64-v0.1.0.exe install
+# 之后在任意目录都能直接用
+cfm help
 ```
+
+`install` 会把自己复制到固定的用户级目录并接入 PATH：
+
+| 平台    | 安装位置                                        |
+| ------- | ----------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\cloudflare-manager\bin\cfm.exe` |
+| Unix    | `~/.local/bin/cfm`                              |
+
+Windows 上自动写入**用户级** PATH（无需管理员，不影响其他用户）；
+Unix 上只做检查并提示需要添加的那一行，不擅自改写 shell 配置文件。
+
+不再需要时执行 `cfm uninstall`，会删除文件并移除 PATH 条目。
+
+`install` 会在安装时记录一份归属信息（文件路径 + 内容摘要），因此
+**不会误伤别人的同名文件**：如果目标位置已经有一个无法确认归属的 `cfm`，
+安装会中止并说明原因，而不是直接覆盖；`uninstall` 同样会先确认那个文件
+确实是自己装的才删除。确认要覆盖或删除时加 `--force`：
+
+```bash
+cfm install --force     # 覆盖无法确认归属的已存在文件
+cfm uninstall --force   # 删除无法确认归属的文件
+```
+
+> Unix 上 `~/.local/bin` 是众多工具共享的目录，`cfm` 这个名字完全可能已被
+> 别的工具占用，所以这道校验不是多余的保护。
+
+> **为什么建议 install 而不是直接双击或放桌面**
+>
+> 直接双击 exe 只会弹出一个控制台窗口，打印帮助后立刻关闭——来得及看清内容的时间都没有。
+> 它是命令行工具，需要有终端才能用。
+>
+> 另外，`cfm autostart` 登记的是**当前可执行文件的绝对路径**。如果直接运行「下载」目录里的文件，
+> 一旦清理下载目录，已登记的自启就会失效。`install` 之后路径固定在用户目录，
+> 不会再因为挪动文件而坏掉。
 
 两者是**同一个 Go 二进制**，行为完全一致，只是分发通道不同：
 
-| | npm 安装 | 单文件二进制 |
-|---|---|---|
-| 安装方式 | `npm i -g` | 下载后放 PATH |
-| 启动开销 | 多一层 Node（约 0.5s） | 无 |
-| 自动更新 | `npm update -g` | 手动替换 |
-| 命令名 | `cfm` / `cloudflare-manager-mcp` | 文件本身的名字 |
+|          | npm 安装                         | 单文件二进制 + install |
+| -------- | -------------------------------- | ---------------------- |
+| 安装方式 | `npm i -g`                       | 下载后 `install`       |
+| 启动开销 | 多一层 Node（约 0.5s）           | 无                     |
+| 自动更新 | `npm update -g`                  | 重新下载并 install     |
+| 命令名   | `cfm` / `cloudflare-manager-mcp` | `cfm`                  |
+| 自启路径 | npm 全局目录（升级会变）         | 用户目录（稳定）       |
 
 > 为什么 npm 包不能直接指向裸 exe：npm 为 `bin` 生成的启动脚本（`cfm`、
 > `cfm.cmd`、`cfm.ps1`）会把入口硬编码成 `node <js>`，因此「省掉 Node」
 > 只能走独立分发，无法通过改配置实现。
+
+> **从 npm 版切换到独立版时，请先卸载 npm 版**
+>
+> 两个通道都提供 `cfm` 这个命令名，而终端按 PATH 顺序取第一个命中的。
+> npm 全局目录往往排在用户目录之前，所以装好独立版后直接敲 `cfm`，
+> 很可能仍在运行 npm 版（`cfm autostart enable` 也仍会登记 npm 那条路径）。
+>
+> ```bash
+> npm uninstall -g cloudflare-manager-mcp   # 移除 npm 版
+> cfm install                               # 再装独立版
+> ```
+>
+> `cfm install` 检测到 PATH 里有一个更靠前的 `cfm` 时会给出警告，
+> 并告诉你它指向哪个文件。
 
 ### 4. 接入 MCP
 
@@ -306,15 +353,15 @@ cf_dns_list({ account: "个人", zone: "example.com" })
 
 ### MCP 工具清单
 
-| 工具 | 作用 |
-|---|---|
-| `cf_accounts` | 列出账户（token 脱敏） |
-| `cf_request` | 对任意端点发请求，`{account_id}` 占位符自动替换 |
-| `cf_tunnels` | 列出 Tunnel 与健康状态 |
-| `cf_tunnel_config` | 读取 ingress 规则 |
-| `cf_dns_list` | 查询 DNS 记录 |
-| `cf_abuse_reports` | 查询滥用举报 |
-| `cf_search` | **按关键词检索 API 端点**（支持中文） |
+| 工具               | 作用                                            |
+| ------------------ | ----------------------------------------------- |
+| `cf_accounts`      | 列出账户（token 脱敏）                          |
+| `cf_request`       | 对任意端点发请求，`{account_id}` 占位符自动替换 |
+| `cf_tunnels`       | 列出 Tunnel 与健康状态                          |
+| `cf_tunnel_config` | 读取 ingress 规则                               |
+| `cf_dns_list`      | 查询 DNS 记录                                   |
+| `cf_abuse_reports` | 查询滥用举报                                    |
+| `cf_search`        | **按关键词检索 API 端点**（支持中文）           |
 
 `cf_search` 让 `cf_request` 的能力接近全量：不确定该调哪个接口时先搜，
 找到路径后用 `cf_request` 执行。例如查"缓存"会返回 `purge_cache` 等端点。
@@ -325,31 +372,33 @@ cf_dns_list({ account: "个人", zone: "example.com" })
 
 CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 
-| 命令 | 作用 |
-|---|---|
-| `cfm` | 显示帮助（不带子命令时不会启动服务） |
-| `cfm start` | **在后台启动**服务，不占用当前终端 |
-| `cfm stop` | 停止后台服务 |
-| `cfm status` | 查看后台服务状态（监听地址、PID、启动时间、日志位置） |
-| `cfm serve` | 在前台启动（日志直接打终端，适合调试或交给 systemd） |
-| `cfm autostart enable` | 登记开机自启，登录时自动 `start` |
-| `cfm autostart disable` | 取消开机自启 |
-| `cfm autostart status` | 查看是否已登记 |
-| `cfm mcp` | MCP stdio 服务，供本地客户端当子进程启动 |
-| `cfm accounts` | 列出本机账户（token 脱敏） |
-| `cfm tunnels [account]` | 实时查询 Tunnel |
-| `cfm abuse [account]` | 实时查询滥用举报 |
-| `cfm tunnels [account] --save` | 查询后把该账户快照写入数据库，供 `cf_mgr_*` 工具读取 |
-| `cfm version` | 打印版本号 |
+| 命令                           | 作用                                                  |
+| ------------------------------ | ----------------------------------------------------- |
+| `cfm`                          | 显示帮助（不带子命令时不会启动服务）                  |
+| `cfm start`                    | **在后台启动**服务，不占用当前终端                    |
+| `cfm stop`                     | 停止后台服务                                          |
+| `cfm status`                   | 查看后台服务状态（监听地址、PID、启动时间、日志位置） |
+| `cfm serve`                    | 在前台启动（日志直接打终端，适合调试或交给 systemd）  |
+| `cfm autostart enable`         | 登记开机自启，登录时自动 `start`                      |
+| `cfm autostart disable`        | 取消开机自启                                          |
+| `cfm autostart status`         | 查看是否已登记                                        |
+| `cfm install [--force]`        | 安装到标准目录并接入用户 PATH                         |
+| `cfm uninstall [--force]`      | 从标准目录移除并清理 PATH                             |
+| `cfm mcp`                      | MCP stdio 服务，供本地客户端当子进程启动              |
+| `cfm accounts`                 | 列出本机账户（token 脱敏）                            |
+| `cfm tunnels [account]`        | 实时查询 Tunnel                                       |
+| `cfm abuse [account]`          | 实时查询滥用举报                                      |
+| `cfm tunnels [account] --save` | 查询后把该账户快照写入数据库，供 `cf_mgr_*` 工具读取  |
+| `cfm version`                  | 打印版本号                                            |
 
 `start` / `stop` / `status` / `serve` 都接受两个监听选项：
 
-| 选项 | 说明 |
-|---|---|
-| `--port N` | 监听端口，默认 `8787` |
-| `--bind localhost` | **仅本机**可访问（默认，最安全） |
-| `--bind lan` | 所有网卡，局域网内其它设备可访问 |
-| `--bind 192.168.1.10` | 只监听指定网卡 |
+| 选项                  | 说明                             |
+| --------------------- | -------------------------------- |
+| `--port N`            | 监听端口，默认 `8787`            |
+| `--bind localhost`    | **仅本机**可访问（默认，最安全） |
+| `--bind lan`          | 所有网卡，局域网内其它设备可访问 |
+| `--bind 192.168.1.10` | 只监听指定网卡                   |
 
 ```bash
 cfm start                              # 后台启动，仅本机
@@ -375,11 +424,11 @@ cfm autostart disable    # 取消
 
 各平台都写入**当前用户**范围，不需要管理员/root 权限：
 
-| 平台 | 登记位置 |
-|---|---|
+| 平台    | 登记位置                                             |
+| ------- | ---------------------------------------------------- |
 | Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
-| Linux | `~/.config/autostart/cloudflare-manager.desktop` |
-| macOS | `~/Library/LaunchAgents/cloudflare-manager.plist` |
+| Linux   | `~/.config/autostart/cloudflare-manager.desktop`     |
+| macOS   | `~/Library/LaunchAgents/cloudflare-manager.plist`    |
 
 登记的命令是 `<可执行文件绝对路径> start`。这里用绝对路径而非 `cfm`：
 开机语境下 PATH 未必包含 npm 全局目录，写 `cfm` 会导致自启静默失效。
@@ -404,11 +453,11 @@ cfm autostart disable    # 取消
 
 进程控制按下列方式实现，与平台原生工具保持一致：
 
-| 操作 | Windows | Unix |
-|---|---|---|
-| 判断存活 | `tasklist /FI "PID eq N"` | `kill -0`（EPERM 也算存活） |
-| 停止 | `taskkill /PID N /T /F`（连子进程树） | 杀进程组（Setsid 后等价） |
-| 端口占用排查 | `netstat -ano` | `lsof`，缺失时退回 `ss` |
+| 操作         | Windows                               | Unix                        |
+| ------------ | ------------------------------------- | --------------------------- |
+| 判断存活     | `tasklist /FI "PID eq N"`             | `kill -0`（EPERM 也算存活） |
+| 停止         | `taskkill /PID N /T /F`（连子进程树） | 杀进程组（Setsid 后等价）   |
+| 端口占用排查 | `netstat -ano`                        | `lsof`，缺失时退回 `ss`     |
 
 不使用 `os.FindProcess` 判断存活：Windows 上进程已退出但句柄未释放时它仍返回成功，
 会把「已死」误判成「还活着」，导致服务崩溃后再也起不来。
@@ -418,20 +467,20 @@ cfm autostart disable    # 取消
 
 开发与测试：
 
-| 命令 | 作用 |
-|---|---|
-| `pnpm build` | 构建前端 + 编译 Windows 二进制 |
-| `pnpm build:ui` | 只构建前端 |
-| `pnpm build:linux` | 交叉编译 Linux 二进制 |
+| 命令                 | 作用                                                          |
+| -------------------- | ------------------------------------------------------------- |
+| `pnpm build`         | 构建前端 + 编译 Windows 二进制                                |
+| `pnpm build:ui`      | 只构建前端                                                    |
+| `pnpm build:linux`   | 交叉编译 Linux 二进制                                         |
 | `pnpm build:release` | 构建带版本号的独立发布产物（免 Node，输出到 `dist/release/`） |
-| `pnpm dev` | 前端热更新（自动代理 `/api`） |
-| `pnpm start:web` | 运行 Go 服务（开发模式） |
-| `pnpm start:mcp` | 运行 MCP 服务 |
-| `pnpm test:go` | Go 单元测试 |
-| `pnpm test:web` | Web 端到端测试 |
-| `pnpm test:mcp` | MCP 冒烟测试 |
-| `pnpm verify` | 账户配置校验 |
-| `pnpm test` | 运行所有测试 |
+| `pnpm dev`           | 前端热更新（自动代理 `/api`）                                 |
+| `pnpm start:web`     | 运行 Go 服务（开发模式）                                      |
+| `pnpm start:mcp`     | 运行 MCP 服务                                                 |
+| `pnpm test:go`       | Go 单元测试                                                   |
+| `pnpm test:web`      | Web 端到端测试                                                |
+| `pnpm test:mcp`      | MCP 冒烟测试                                                  |
+| `pnpm verify`        | 账户配置校验                                                  |
+| `pnpm test`          | 运行所有测试                                                  |
 
 也可用 `pnpm --filter @cloudflare-manager/web <script>` 直接调单个包。
 
@@ -506,22 +555,22 @@ cf.example.com {
 
 ## 四、环境变量
 
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `CF_PORT` | `8787` | 监听端口 |
-| `CF_BIND` | `127.0.0.1` | 绑定地址；`localhost` 仅本机、`lan` 开放局域网、或具体 IP |
-| `CF_WEB_ADDR` | — | 完整 `host:port`，单独使用时可覆盖上面两项 |
-| `CF_DATA_DIR` | `%LOCALAPPDATA%\cloudflare-manager\data` | 数据目录，存放数据库与用户文件 |
-| `CF_DB_PATH` | `<数据目录>/cloudflare.db` | SQLite 数据库路径 |
-| `CF_USERS_FILE` | `<数据目录>/users.json` | 登录密码哈希 |
-| `CF_ACCOUNTS_FILE` | 见上 | **仅用于启动时导入旧文本账户文件** |
-| `CF_SESSION_DAYS` | `7` | 会话有效期（天） |
-| `CF_TRUST_PROXY` | 关闭 | 为 `1` 时信任 `X-Forwarded-For` |
-| `CF_READONLY` | 关闭 | 为 `1` 时拒绝一切写操作 |
-| `CF_MCP_TOKEN` | 空 | `/mcp` 端点的 Bearer 令牌；为空时只接受 Web 会话 |
-| `CF_LOCAL_ADDR` | `127.0.0.1:8787` | 本机 CLI 复用常驻服务所用的回环地址 |
-| `CF_LOCAL_TOKEN` | 自动生成 | 本机专用令牌，落在 `<数据目录>/local-token` |
-| `CF_NO_AUTOSPAWN` | 关闭 | 为 `1` 时 CLI 不复用常驻服务，一律直连 Cloudflare |
+| 变量               | 默认值                                   | 说明                                                      |
+| ------------------ | ---------------------------------------- | --------------------------------------------------------- |
+| `CF_PORT`          | `8787`                                   | 监听端口                                                  |
+| `CF_BIND`          | `127.0.0.1`                              | 绑定地址；`localhost` 仅本机、`lan` 开放局域网、或具体 IP |
+| `CF_WEB_ADDR`      | —                                        | 完整 `host:port`，单独使用时可覆盖上面两项                |
+| `CF_DATA_DIR`      | `%LOCALAPPDATA%\cloudflare-manager\data` | 数据目录，存放数据库与用户文件                            |
+| `CF_DB_PATH`       | `<数据目录>/cloudflare.db`               | SQLite 数据库路径                                         |
+| `CF_USERS_FILE`    | `<数据目录>/users.json`                  | 登录密码哈希                                              |
+| `CF_ACCOUNTS_FILE` | 见上                                     | **仅用于启动时导入旧文本账户文件**                        |
+| `CF_SESSION_DAYS`  | `7`                                      | 会话有效期（天）                                          |
+| `CF_TRUST_PROXY`   | 关闭                                     | 为 `1` 时信任 `X-Forwarded-For`                           |
+| `CF_READONLY`      | 关闭                                     | 为 `1` 时拒绝一切写操作                                   |
+| `CF_MCP_TOKEN`     | 空                                       | `/mcp` 端点的 Bearer 令牌；为空时只接受 Web 会话          |
+| `CF_LOCAL_ADDR`    | `127.0.0.1:8787`                         | 本机 CLI 复用常驻服务所用的回环地址                       |
+| `CF_LOCAL_TOKEN`   | 自动生成                                 | 本机专用令牌，落在 `<数据目录>/local-token`               |
+| `CF_NO_AUTOSPAWN`  | 关闭                                     | 为 `1` 时 CLI 不复用常驻服务，一律直连 Cloudflare         |
 
 **注意**：`CF_ACCOUNTS_FILE` 在 v2 起只用于**迁移**——把旧的文本账户文件导入 SQLite。
 日常读取与写入都走数据库，改这个变量不会影响已导入的数据。
@@ -552,7 +601,6 @@ cfm stop             # 用完停掉
 
 ---
 
-
 ## 五、功能与安全
 
 ### 当前支持
@@ -570,17 +618,17 @@ Web 界面对 Cloudflare 资源严格只读，但支持增删改**账户配置�
 
 Web 界面可对账户做增删改（写入 SQLite），涉及的安全措施：
 
-| 措施 | 说明 |
-|---|---|
-| 事务写入 | SQLite 事务保证要么全成功要么不留痕，中断不会产生半条记录 |
-| 写入前校验 | 拒绝空名、重名、非法 UTF-8、控制字符、含斜杠的名称 |
-| 名称唯一 | 表级 `UNIQUE COLLATE NOCASE`，大小写不同也算重名 |
-| token 脱敏 | 任何响应只返回 `cfat_xxxx…yyyy`，完整 token 不离开服务端 |
-| token 必须先验证 | 添加时需通过「校验 Token」，避免存入失效凭证 |
-| 修改需重输 | 前端拿不到旧 token，改 token 必须完整输入新值 |
-| 删除双重确认 | 需输入账户名确认，且至少保留一个账户 |
-| 文件权限 | `data/` 目录 `0700`；数据库文件 Linux `0600` / Windows `icacls` |
-| WAL 模式 | 读写不互相阻塞，支持界面与 MCP 客户端同时访问 |
+| 措施             | 说明                                                            |
+| ---------------- | --------------------------------------------------------------- |
+| 事务写入         | SQLite 事务保证要么全成功要么不留痕，中断不会产生半条记录       |
+| 写入前校验       | 拒绝空名、重名、非法 UTF-8、控制字符、含斜杠的名称              |
+| 名称唯一         | 表级 `UNIQUE COLLATE NOCASE`，大小写不同也算重名                |
+| token 脱敏       | 任何响应只返回 `cfat_xxxx…yyyy`，完整 token 不离开服务端        |
+| token 必须先验证 | 添加时需通过「校验 Token」，避免存入失效凭证                    |
+| 修改需重输       | 前端拿不到旧 token，改 token 必须完整输入新值                   |
+| 删除双重确认     | 需输入账户名确认，且至少保留一个账户                            |
+| 文件权限         | `data/` 目录 `0700`；数据库文件 Linux `0600` / Windows `icacls` |
+| WAL 模式         | 读写不互相阻塞，支持界面与 MCP 客户端同时访问                   |
 
 ### 安全设计
 

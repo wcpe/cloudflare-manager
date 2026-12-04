@@ -85,10 +85,7 @@ export function GlobalSearch({ open, onOpenChange, accounts, onPick }) {
     return g
   }, [list])
 
-  const flat = useMemo(
-    () => [...grouped.zone, ...grouped.dns, ...grouped.tunnel],
-    [grouped],
-  )
+  const flat = useMemo(() => [...grouped.zone, ...grouped.dns, ...grouped.tunnel], [grouped])
 
   // 键盘导航：上下选择 + 回车跳转
   function handleKeyDown(e) {
@@ -174,15 +171,17 @@ export function GlobalSearch({ open, onOpenChange, accounts, onPick }) {
                 return (
                   <li key={kind}>
                     <div className="px-3 py-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-                      {kind === 'zone' ? '域名' : kind === 'dns' ? 'DNS 记录' : 'Tunnel'}
-                      （{items.length}）
+                      {kind === 'zone' ? '域名' : kind === 'dns' ? 'DNS 记录' : 'Tunnel'}（
+                      {items.length}）
                     </div>
                     <ul>
                       {items.map((r) => {
                         const globalIndex = flat.indexOf(r)
                         const selected = globalIndex === activeIndex
                         return (
-                          <li key={`${r.kind}-${r.account}-${r.name}-${r.recordId ?? r.tunnelId ?? ''}`}>
+                          <li
+                            key={`${r.kind}-${r.account}-${r.name}-${r.recordId ?? r.tunnelId ?? ''}`}
+                          >
                             <button
                               type="button"
                               data-index={globalIndex}

@@ -307,17 +307,21 @@ export default function App() {
   }
 
   if (!session) {
-    return <Login onSuccess={(s) => { setSession(s); notifier.success('登录成功', s?.username) }} />
+    return (
+      <Login
+        onSuccess={(s) => {
+          setSession(s)
+          notifier.success('登录成功', s?.username)
+        }}
+      />
+    )
   }
 
   // 账号列表是独立页面，覆盖整个内容区
   if (page === 'accounts') {
     return (
       <TooltipProvider delay={300}>
-        <AccountsPage
-          onBack={() => navigateTo('main')}
-          onChanged={handleAccountsChanged}
-        />
+        <AccountsPage onBack={() => navigateTo('main')} onChanged={handleAccountsChanged} />
       </TooltipProvider>
     )
   }
@@ -326,10 +330,7 @@ export default function App() {
   if (page === 'settings') {
     return (
       <TooltipProvider delay={300}>
-        <SettingsPage
-          onBack={() => navigateTo('main')}
-          onUnauthorized={handleUnauthorized}
-        />
+        <SettingsPage onBack={() => navigateTo('main')} onUnauthorized={handleUnauthorized} />
       </TooltipProvider>
     )
   }
@@ -338,190 +339,188 @@ export default function App() {
 
   return (
     <TooltipProvider delay={300}>
-    <Toaster />
-    <TopProgressBar />
-    <GlobalSearch
-      open={searchOpen}
-      onOpenChange={setSearchOpen}
-      accounts={accounts}
-      onPick={(r) => {
-        // 搜索结果点击：切到对应账户与面板
-        if (r.account) setActiveAccount(r.account)
-        setPanel(r.kind === 'tunnel' ? 'tunnels' : r.kind === 'dns' ? 'dns' : 'overview')
-        if (r.kind === 'dns') setPendingZone(r.zone ?? null)
-        if (r.kind === 'zone') setPendingZone(r.name ?? null)
-        notifier.info(`已跳转到 ${r.account}`, r.name)
-      }}
-    />
-    <div className="flex h-full flex-col bg-background text-foreground">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-6">
-        <div className="flex items-center gap-3">
-          <h1 className="text-base font-semibold tracking-tight">
-            Cloudflare 多账户管理
-          </h1>
-          <Separator orientation="vertical" className="h-4" />
-          <span className="text-sm text-muted-foreground">{session.username}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <NotificationBell onUnauthorized={handleUnauthorized} />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            aria-label="刷新全部数据"
-          >
-            <RefreshCwIcon className={refreshing ? 'animate-spin' : undefined} />
-            {refreshing ? '刷新中…' : '刷新'}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setDark((v) => !v)}>
-            {dark ? '浅色' : '深色'}
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleLogout}>
-            退出登录
-          </Button>
-        </div>
-      </header>
+      <Toaster />
+      <TopProgressBar />
+      <GlobalSearch
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        accounts={accounts}
+        onPick={(r) => {
+          // 搜索结果点击：切到对应账户与面板
+          if (r.account) setActiveAccount(r.account)
+          setPanel(r.kind === 'tunnel' ? 'tunnels' : r.kind === 'dns' ? 'dns' : 'overview')
+          if (r.kind === 'dns') setPendingZone(r.zone ?? null)
+          if (r.kind === 'zone') setPendingZone(r.name ?? null)
+          notifier.info(`已跳转到 ${r.account}`, r.name)
+        }}
+      />
+      <div className="flex h-full flex-col bg-background text-foreground">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-6">
+          <div className="flex items-center gap-3">
+            <h1 className="text-base font-semibold tracking-tight">Cloudflare 多账户管理</h1>
+            <Separator orientation="vertical" className="h-4" />
+            <span className="text-sm text-muted-foreground">{session.username}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <NotificationBell onUnauthorized={handleUnauthorized} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              aria-label="刷新全部数据"
+            >
+              <RefreshCwIcon className={refreshing ? 'animate-spin' : undefined} />
+              {refreshing ? '刷新中…' : '刷新'}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setDark((v) => !v)}>
+              {dark ? '浅色' : '深色'}
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              退出登录
+            </Button>
+          </div>
+        </header>
 
-      <div className="flex min-h-0 flex-1">
-        <AccountList
-          accounts={accounts}
-          summaries={summaries.data?.summaries}
-          activeName={activeAccount}
-          onSelect={(name) => {
-            // 只切换账户，不动 panel：用户通常想在同一个视图里对比两个账户
-            setActiveAccount(name)
-            // 从首页切账户时回到主视图，否则点了账户界面没有任何反应
-            if (page === 'home') navigateTo('main')
-          }}
-          onAdd={() => {
-            setDialogAccount(null)
-            setDialog('add')
-          }}
-          onEdit={(account) => {
-            setDialogAccount(account)
-            setDialog('edit')
-          }}
-          onDelete={(account) => {
-            setDialogAccount(account)
-            setDialog('delete')
-          }}
-          onRefreshAccount={handleRefreshAccount}
-          onOpenAccounts={() => navigateTo('accounts')}
-          onOpenSettings={() => navigateTo('settings')}
-          onOpenHome={() => navigateTo('home')}
-          onHome={page === 'home'}
-          // 拖拽改变分组后重新加载账户列表，让 groupId 与 position 同步
-          onAccountMoved={() => setReloadKey((n) => n + 1)}
-        />
-
-        {page === 'home' ? (
-          // 首页：全账户举报通告。侧边栏保留，方便看到通告后直接切换账户
-          <NotificationsPage
-            onUnauthorized={handleUnauthorized}
-            onPickAccount={(name) => {
+        <div className="flex min-h-0 flex-1">
+          <AccountList
+            accounts={accounts}
+            summaries={summaries.data?.summaries}
+            activeName={activeAccount}
+            onSelect={(name) => {
+              // 只切换账户，不动 panel：用户通常想在同一个视图里对比两个账户
               setActiveAccount(name)
-              navigateTo('main')
+              // 从首页切账户时回到主视图，否则点了账户界面没有任何反应
+              if (page === 'home') navigateTo('main')
             }}
+            onAdd={() => {
+              setDialogAccount(null)
+              setDialog('add')
+            }}
+            onEdit={(account) => {
+              setDialogAccount(account)
+              setDialog('edit')
+            }}
+            onDelete={(account) => {
+              setDialogAccount(account)
+              setDialog('delete')
+            }}
+            onRefreshAccount={handleRefreshAccount}
+            onOpenAccounts={() => navigateTo('accounts')}
+            onOpenSettings={() => navigateTo('settings')}
+            onOpenHome={() => navigateTo('home')}
+            onHome={page === 'home'}
+            // 拖拽改变分组后重新加载账户列表，让 groupId 与 position 同步
+            onAccountMoved={() => setReloadKey((n) => n + 1)}
           />
-        ) : (
-        <main className="min-w-0 flex-1 overflow-y-auto bg-muted/30 p-6">
-          {accountsError ? (
-            <Alert variant="destructive">
-              <AlertTitle>无法加载账户列表</AlertTitle>
-              <AlertDescription>{accountsError}</AlertDescription>
-            </Alert>
-          ) : null}
 
-          {!accountsError && accounts.length === 0 ? (
-            <Alert>
-              <AlertTitle>尚未配置任何账户</AlertTitle>
-              <AlertDescription>
-                点击左侧「+ 添加」录入第一个 Cloudflare 账户。
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          {page === 'home' ? (
+            // 首页：全账户举报通告。侧边栏保留，方便看到通告后直接切换账户
+            <NotificationsPage
+              onUnauthorized={handleUnauthorized}
+              onPickAccount={(name) => {
+                setActiveAccount(name)
+                navigateTo('main')
+              }}
+            />
+          ) : (
+            <main className="min-w-0 flex-1 overflow-y-auto bg-muted/30 p-6">
+              {accountsError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>无法加载账户列表</AlertTitle>
+                  <AlertDescription>{accountsError}</AlertDescription>
+                </Alert>
+              ) : null}
 
-          {current ? (
-            <div className="flex flex-col gap-6">
-              <Tabs value={panel} onValueChange={setPanel}>
-                <TabsList>
-                  {PANELS.map((item) => (
-                    <TabsTrigger key={item.key} value={item.key}>
-                      {item.label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
+              {!accountsError && accounts.length === 0 ? (
+                <Alert>
+                  <AlertTitle>尚未配置任何账户</AlertTitle>
+                  <AlertDescription>
+                    点击左侧「+ 添加」录入第一个 Cloudflare 账户。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-              {panel === 'overview' ? (
-                <OverviewPanel
-                  account={current}
-                  onUnauthorized={handleUnauthorized}
-                  refreshToken={refreshToken}
-                />
+              {current ? (
+                <div className="flex flex-col gap-6">
+                  <Tabs value={panel} onValueChange={setPanel}>
+                    <TabsList>
+                      {PANELS.map((item) => (
+                        <TabsTrigger key={item.key} value={item.key}>
+                          {item.label}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+
+                  {panel === 'overview' ? (
+                    <OverviewPanel
+                      account={current}
+                      onUnauthorized={handleUnauthorized}
+                      refreshToken={refreshToken}
+                    />
+                  ) : null}
+                  {panel === 'dns' ? (
+                    <DnsPanel
+                      account={current}
+                      onUnauthorized={handleUnauthorized}
+                      refreshToken={refreshToken}
+                      initialZone={pendingZone}
+                      onZoneConsumed={() => setPendingZone(null)}
+                    />
+                  ) : null}
+                  {panel === 'tunnels' ? (
+                    <TunnelsPanel
+                      account={current}
+                      onUnauthorized={handleUnauthorized}
+                      refreshToken={refreshToken}
+                    />
+                  ) : null}
+                  {panel === 'storage' ? (
+                    <R2WorkersPanel
+                      account={current}
+                      onUnauthorized={handleUnauthorized}
+                      refreshToken={refreshToken}
+                    />
+                  ) : null}
+                  {panel === 'abuse' ? (
+                    <AbusePanel
+                      account={current}
+                      onUnauthorized={handleUnauthorized}
+                      refreshToken={refreshToken}
+                    />
+                  ) : null}
+                </div>
               ) : null}
-              {panel === 'dns' ? (
-                <DnsPanel
-                  account={current}
-                  onUnauthorized={handleUnauthorized}
-                  refreshToken={refreshToken}
-                  initialZone={pendingZone}
-                  onZoneConsumed={() => setPendingZone(null)}
-                />
-              ) : null}
-              {panel === 'tunnels' ? (
-                <TunnelsPanel
-                  account={current}
-                  onUnauthorized={handleUnauthorized}
-                  refreshToken={refreshToken}
-                />
-              ) : null}
-              {panel === 'storage' ? (
-                <R2WorkersPanel
-                  account={current}
-                  onUnauthorized={handleUnauthorized}
-                  refreshToken={refreshToken}
-                />
-              ) : null}
-              {panel === 'abuse' ? (
-                <AbusePanel
-                  account={current}
-                  onUnauthorized={handleUnauthorized}
-                  refreshToken={refreshToken}
-                />
-              ) : null}
-            </div>
-          ) : null}
-        </main>
-        )}
+            </main>
+          )}
+        </div>
+
+        {/* 账户管理对话框。三个互斥，由 dialog 状态控制。 */}
+        <AddAccountDialog
+          open={dialog === 'add'}
+          onClose={() => setDialog(null)}
+          onSaved={handleAccountsChanged}
+        />
+        <EditAccountDialog
+          open={dialog === 'edit'}
+          account={dialogAccount}
+          onClose={() => {
+            setDialog(null)
+            setDialogAccount(null)
+          }}
+          onSaved={handleAccountsChanged}
+        />
+        <DeleteAccountDialog
+          open={dialog === 'delete'}
+          account={dialogAccount}
+          onClose={() => {
+            setDialog(null)
+            setDialogAccount(null)
+          }}
+          onDeleted={handleAccountsChanged}
+        />
       </div>
-
-      {/* 账户管理对话框。三个互斥，由 dialog 状态控制。 */}
-      <AddAccountDialog
-        open={dialog === 'add'}
-        onClose={() => setDialog(null)}
-        onSaved={handleAccountsChanged}
-      />
-      <EditAccountDialog
-        open={dialog === 'edit'}
-        account={dialogAccount}
-        onClose={() => {
-          setDialog(null)
-          setDialogAccount(null)
-        }}
-        onSaved={handleAccountsChanged}
-      />
-      <DeleteAccountDialog
-        open={dialog === 'delete'}
-        account={dialogAccount}
-        onClose={() => {
-          setDialog(null)
-          setDialogAccount(null)
-        }}
-        onDeleted={handleAccountsChanged}
-      />
-    </div>
     </TooltipProvider>
   )
 }

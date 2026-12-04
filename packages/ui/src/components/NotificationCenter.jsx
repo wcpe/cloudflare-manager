@@ -12,7 +12,13 @@ import {
 import { api } from '@/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { toast } from '@/components/ui/sonner'
@@ -56,12 +62,13 @@ export function notify(type, message, description) {
   push({ source: 'action', type, message, description })
 
   // toast 的细节交给 sonner 自己处理，这里只做映射
-  const fn = {
-    success: toast.success,
-    error: toast.error,
-    warning: toast.warning,
-    info: toast.info,
-  }[type] ?? toast.info
+  const fn =
+    {
+      success: toast.success,
+      error: toast.error,
+      warning: toast.warning,
+      info: toast.info,
+    }[type] ?? toast.info
 
   fn(message, description ? { description } : undefined)
 }
@@ -117,7 +124,8 @@ function useAlerts(onUnauthorized) {
               level: a.level,
             })
             // 增量告警才弹 toast，且错误级才用 toast.error
-            const fn = { error: toast.error, warning: toast.warning }[ALERT_TYPE[a.level]] ?? toast.info
+            const fn =
+              { error: toast.error, warning: toast.warning }[ALERT_TYPE[a.level]] ?? toast.info
             fn(a.title, a.detail ? { description: a.detail } : undefined)
           }
         } else {

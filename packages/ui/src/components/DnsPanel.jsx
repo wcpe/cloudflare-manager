@@ -33,10 +33,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  DnsRecordDialog,
-  DeleteDnsRecordDialog,
-} from '@/components/DnsRecordDialogs'
+import { DnsRecordDialog, DeleteDnsRecordDialog } from '@/components/DnsRecordDialogs'
 
 // 支持代理开关的记录类型（与后端保持一致）
 const PROXIABLE = ['A', 'AAAA', 'CNAME']
@@ -105,19 +102,19 @@ export function DnsPanel({
 
   // 流量趋势。只在有域名时请求
   const trend = useAsyncData(
-    () => (currentZone ? api.analytics(accountName, currentZone, trendDays) : Promise.resolve(null)),
+    () =>
+      currentZone ? api.analytics(accountName, currentZone, trendDays) : Promise.resolve(null),
     [accountName, currentZone, trendDays, refreshToken],
     {
       onUnauthorized,
-      cacheKey: currentZone ? `analytics:${accountName}:${currentZone}:${trendDays}` : undefined,
+      cacheKey: currentZone
+        ? `analytics:${accountName}:${currentZone}:${trendDays}`
+        : undefined,
     },
   )
 
   // 域名下现存的记录类型，用于类型筛选下拉
-  const types = useMemo(
-    () => [...new Set(records.map((r) => r.type))].sort(),
-    [records],
-  )
+  const types = useMemo(() => [...new Set(records.map((r) => r.type))].sort(), [records])
 
   // 过滤在客户端完成：DNS 记录通常只有几十条，无需再打一次接口
   const filtered = useMemo(() => {
@@ -239,9 +236,7 @@ export function DnsPanel({
 
         <Select value={typeFilter} onValueChange={setTypeFilter}>
           <SelectTrigger className="w-32">
-            <SelectValue>
-              {(v) => (v === 'all' ? '全部类型' : v)}
-            </SelectValue>
+            <SelectValue>{(v) => (v === 'all' ? '全部类型' : v)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部类型</SelectItem>
@@ -322,9 +317,7 @@ export function DnsPanel({
           {trend.error ? (
             <div className="text-xs text-destructive">趋势加载失败：{trend.error}</div>
           ) : null}
-          {!trend.loading && !trend.error ? (
-            <TrendChart points={trend.data ?? []} />
-          ) : null}
+          {!trend.loading && !trend.error ? <TrendChart points={trend.data ?? []} /> : null}
         </CardContent>
       </Card>
 

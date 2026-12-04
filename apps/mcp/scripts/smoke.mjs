@@ -46,7 +46,10 @@ function record(name, status, detail) {
 function killTree(child) {
   if (!child || child.exitCode !== null) return
   if (platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: false })
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore',
+      shell: false,
+    })
     return
   }
   try {
@@ -96,7 +99,9 @@ function runProbe(cmd, args, { stdin = null, timeoutMs = PROBE_TIMEOUT_MS } = {}
 
     child.on('error', (err) => finish({ ok: false, error: err.message, stdout, stderr }))
 
-    child.on('close', (code, signal) => finish({ ok: true, timedOut: false, code, signal, stdout, stderr }))
+    child.on('close', (code, signal) =>
+      finish({ ok: true, timedOut: false, code, signal, stdout, stderr }),
+    )
 
     // 子进程在我们写完之前就退出时，stdin 会 EPIPE。
     // 这是「子进程没读完输入就死了」的证据，不该让脚本自己崩掉，
@@ -148,7 +153,11 @@ if (!startProbe.ok) {
   if (crashLine) {
     record('二进制可执行', 'FAIL', `进程崩溃：${crashLine.trim().slice(0, 160)}`)
   } else if (noise.length === 0) {
-    record('二进制可执行', 'FAIL', '启动后没有任何输出（既无帮助文本也无错误），无法确认二进制可用')
+    record(
+      '二进制可执行',
+      'FAIL',
+      '启动后没有任何输出（既无帮助文本也无错误），无法确认二进制可用',
+    )
   } else {
     // 无参必须打印用法说明：这是「无参显示 help」需求的回归防线。
     // 若哪天又变回隐式启动服务，这里会立刻失败。
@@ -172,7 +181,9 @@ const versionTried = []
 for (const args of VERSION_ARGS) {
   const r = await runProbe(binaryPath, args)
   const out = `${r.stdout}${r.stderr}`.trim()
-  versionTried.push(`[${args.join(' ')}] 退出码 ${r.code}${out ? `，输出 ${out.split('\n')[0].slice(0, 100)}` : '，无输出'}`)
+  versionTried.push(
+    `[${args.join(' ')}] 退出码 ${r.code}${out ? `，输出 ${out.split('\n')[0].slice(0, 100)}` : '，无输出'}`,
+  )
   // 退出码 0 且有输出，且输出里像版本号，才认作版本子命令
   if (r.ok && !r.timedOut && r.code === 0 && out && /\d+\.\d+|\bdev\b/i.test(out)) {
     versionOk = { args, out }
@@ -276,17 +287,22 @@ function judgeHandshake(result, label) {
     }
   }
 
-  if (init.error) return { status: 'FAIL', detail: `initialize 返回错误：${JSON.stringify(init.error)}` }
+  if (init.error)
+    return { status: 'FAIL', detail: `initialize 返回错误：${JSON.stringify(init.error)}` }
   if (!init.result) return { status: 'FAIL', detail: 'initialize 响应缺少 result' }
   if (!tools) return { status: 'FAIL', detail: '未收到 tools/list 响应' }
-  if (tools.error) return { status: 'FAIL', detail: `tools/list 返回错误：${JSON.stringify(tools.error)}` }
+  if (tools.error)
+    return { status: 'FAIL', detail: `tools/list 返回错误：${JSON.stringify(tools.error)}` }
 
   const list = tools.result?.tools
   if (!Array.isArray(list) || list.length === 0) {
     return { status: 'FAIL', detail: 'tools/list 返回的 tools 为空' }
   }
 
-  const names = list.slice(0, 3).map((t) => t.name).join(', ')
+  const names = list
+    .slice(0, 3)
+    .map((t) => t.name)
+    .join(', ')
   return {
     status: 'PASS',
     detail: `protocolVersion=${init.result.protocolVersion ?? '未声明'}，tools=${list.length}（${names}${list.length > 3 ? ', …' : ''}）`,
@@ -311,7 +327,11 @@ if (!launcherStart.ok) {
     .find((l) => /^panic:|^fatal error:|runtime error:/.test(l.trim()))
 
   if (crashLine) {
-    record('launcher 转发', 'FAIL', `子进程崩溃（转发生效但目标进程自身有问题）：${crashLine.trim().slice(0, 140)}`)
+    record(
+      'launcher 转发',
+      'FAIL',
+      `子进程崩溃（转发生效但目标进程自身有问题）：${crashLine.trim().slice(0, 140)}`,
+    )
   } else if (noise.length === 0) {
     record('launcher 转发', 'FAIL', 'launcher 运行了但子进程没有任何输出，可能未真正启动')
   } else {
@@ -320,7 +340,9 @@ if (!launcherStart.ok) {
 }
 
 // 4b. launcher 的 MCP 链路与二进制一致：转发 stdout/stdin 无损
-const launcherHandshake = await runProbe(process.execPath, [launcherPath, 'mcp'], { stdin: MCP_PAYLOAD })
+const launcherHandshake = await runProbe(process.execPath, [launcherPath, 'mcp'], {
+  stdin: MCP_PAYLOAD,
+})
 const launcherJudge = judgeHandshake(launcherHandshake, 'launcher')
 record('launcher MCP stdio', launcherJudge.status, launcherJudge.detail)
 

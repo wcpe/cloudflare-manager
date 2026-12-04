@@ -178,9 +178,7 @@ function RateLimitCard({ rateLimit }) {
             当前在飞请求 <strong className="text-foreground">{rateLimit.inflight}</strong> 个
           </span>
           {throttled ? (
-            <span className="text-amber-600">
-              收到过 429，速率已自动下调；重启服务可恢复
-            </span>
+            <span className="text-amber-600">收到过 429，速率已自动下调；重启服务可恢复</span>
           ) : null}
         </div>
       </CardContent>

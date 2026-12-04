@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { UnauthorizedError } from '@/api'
-import {
-  fetchWithCache,
-  invalidate,
-  peekStale,
-  subscribe,
-  DEFAULT_TTL,
-} from '@/lib/queryCache'
+import { fetchWithCache, invalidate, peekStale, subscribe, DEFAULT_TTL } from '@/lib/queryCache'
 
 // 统一的数据加载 hook，处理 loading / error / 数据三态。
 //

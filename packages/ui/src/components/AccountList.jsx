@@ -215,16 +215,12 @@ export function AccountList({
   async function handleToggleGroup(group) {
     const next = !group.collapsed
     // 先本地切换，交互立即有反馈
-    setGroups((prev) =>
-      prev.map((g) => (g.id === group.id ? { ...g, collapsed: next } : g)),
-    )
+    setGroups((prev) => prev.map((g) => (g.id === group.id ? { ...g, collapsed: next } : g)))
     try {
       await api.updateGroup(group.id, { collapsed: next })
     } catch (err) {
       // 失败则回滚
-      setGroups((prev) =>
-        prev.map((g) => (g.id === group.id ? { ...g, collapsed: !next } : g)),
-      )
+      setGroups((prev) => prev.map((g) => (g.id === group.id ? { ...g, collapsed: !next } : g)))
       notifier.error('保存折叠状态失败', err.message)
     }
   }
@@ -364,12 +360,10 @@ export function AccountList({
       onDelete={() => onDelete(account)}
       onRefresh={() => onRefreshAccount?.(account)}
       onOpenAccounts={onOpenAccounts}
-      onMoveToGroup={(groupId) => handleDropAccount(account.name, groupId)}
       onDropAccount={handleDropAccount}
       onDropOnAccount={handleDropOnAccount}
       dropTargetName={dropTargetName}
       setDropTargetName={setDropTargetName}
-      groups={groups}
       draggable
     />
   )
@@ -396,9 +390,7 @@ export function AccountList({
         onToggle={() => handleToggleGroup(group)}
         onRename={() => setGroupDialog({ mode: 'rename', group })}
         onDelete={() => requestDeleteGroup(group)}
-        onCreateGroup={(parentID) =>
-          setGroupDialog({ mode: 'create', group: null, parentID })
-        }
+        onCreateGroup={(parentID) => setGroupDialog({ mode: 'create', group: null, parentID })}
         onMoveGroup={handleMoveGroup}
         onDropAccount={handleDropAccount}
         dragOverGroup={dragOverGroup}
@@ -523,9 +515,7 @@ export function AccountList({
       <GroupDeleteDialog
         open={groupToDelete !== null}
         group={groupToDelete}
-        accountCount={
-          groupToDelete ? (byGroup.get(groupToDelete.id) ?? []).length : 0
-        }
+        accountCount={groupToDelete ? (byGroup.get(groupToDelete.id) ?? []).length : 0}
         onClose={() => setGroupToDelete(null)}
         onConfirm={() => handleDeleteGroup(groupToDelete)}
       />
@@ -542,12 +532,10 @@ function AccountCard({
   onDelete,
   onRefresh,
   onOpenAccounts,
-  onMoveToGroup,
   onDropAccount,
   onDropOnAccount,
   dropTargetName,
   setDropTargetName,
-  groups = [],
   draggable = false,
 }) {
   const email = summary?.email || ''
@@ -657,152 +645,150 @@ function AccountCard({
         {isDropTarget && dropEdge === 'after' ? (
           <div className="pointer-events-none absolute inset-x-0 -bottom-px z-10 h-0.5 rounded-full bg-primary" />
         ) : null}
-      <Tooltip>
-        <TooltipTrigger
-        render={
-          <div
-            className={`group cursor-pointer rounded-lg border px-2 py-1.5 transition-colors ${
-              dragging ? 'opacity-40' : ''
-            } ${
-              isDropTarget && dropEdge === 'group'
-                ? 'border-primary ring-2 ring-primary/40'
-                : active
-                  ? 'border-primary/40 bg-sidebar-accent'
-                  : 'border-transparent hover:border-border hover:bg-sidebar-accent/60'
-            }`}
-            draggable={draggable}
-            {...dropHandlers}
-            onDragStart={(e) => {
-              // 用自定义 MIME 传递账户名，避免与文件拖拽等场景混淆
-              e.dataTransfer.setData('text/account-name', account.name)
-              e.dataTransfer.effectAllowed = 'move'
-              setDragging(true)
-            }}
-            onDragEnd={() => setDragging(false)}
-            onClick={onSelect}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              setMenuPos({ x: e.clientX, y: e.clientY })
-            }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onSelect()
-              }
-            }}
-          />
-        }
-      >
-        {/* 第一行：账户名 + 状态点 + 计数徽章（挤在同一行，省高度） */}
-        <div className="flex items-start gap-1.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-sm font-medium leading-tight">{account.name}</span>
-              <ReachDot reachable={reachable} loaded={loaded} />
-              {/* 计数徽章收到标题行右侧，不再单占一行 */}
-              <span className="ml-auto flex shrink-0 items-center gap-1">
-                {loaded && tunnelCount > 0 ? (
-                  <Badge
-                    variant={healthyTunnels > 0 ? 'secondary' : 'outline'}
-                    className="h-3.5 gap-0.5 px-1 text-[9px] leading-none"
-                  >
-                    <NetworkIcon className="size-2" />
-                    {healthyTunnels}/{tunnelCount}
-                  </Badge>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <div
+                className={`group cursor-pointer rounded-lg border px-2 py-1.5 transition-colors ${
+                  dragging ? 'opacity-40' : ''
+                } ${
+                  isDropTarget && dropEdge === 'group'
+                    ? 'border-primary ring-2 ring-primary/40'
+                    : active
+                      ? 'border-primary/40 bg-sidebar-accent'
+                      : 'border-transparent hover:border-border hover:bg-sidebar-accent/60'
+                }`}
+                draggable={draggable}
+                {...dropHandlers}
+                onDragStart={(e) => {
+                  // 用自定义 MIME 传递账户名，避免与文件拖拽等场景混淆
+                  e.dataTransfer.setData('text/account-name', account.name)
+                  e.dataTransfer.effectAllowed = 'move'
+                  setDragging(true)
+                }}
+                onDragEnd={() => setDragging(false)}
+                onClick={onSelect}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setMenuPos({ x: e.clientX, y: e.clientY })
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onSelect()
+                  }
+                }}
+              />
+            }
+          >
+            {/* 第一行：账户名 + 状态点 + 计数徽章（挤在同一行，省高度） */}
+            <div className="flex items-start gap-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium leading-tight">
+                    {account.name}
+                  </span>
+                  <ReachDot reachable={reachable} loaded={loaded} />
+                  {/* 计数徽章收到标题行右侧，不再单占一行 */}
+                  <span className="ml-auto flex shrink-0 items-center gap-1">
+                    {loaded && tunnelCount > 0 ? (
+                      <Badge
+                        variant={healthyTunnels > 0 ? 'secondary' : 'outline'}
+                        className="h-3.5 gap-0.5 px-1 text-[9px] leading-none"
+                      >
+                        <NetworkIcon className="size-2" />
+                        {healthyTunnels}/{tunnelCount}
+                      </Badge>
+                    ) : null}
+                    {loaded && abuseCount > 0 ? (
+                      <Badge
+                        variant={abuseHasPending ? 'destructive' : 'outline'}
+                        className="h-3.5 gap-0.5 px-1 text-[9px] leading-none"
+                      >
+                        <AlertTriangleIcon className="size-2" />
+                        {abuseCount}
+                      </Badge>
+                    ) : null}
+                  </span>
+                </div>
+
+                {/* 第二行：邮箱或备注，二选一（有备注时优先，它更能帮人定位） */}
+                {remark ? (
+                  <div className="mt-0.5 truncate text-[11px] leading-tight text-primary">
+                    {remark}
+                  </div>
+                ) : email ? (
+                  <div className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground">
+                    {email}
+                  </div>
+                ) : (
+                  <div className="mt-0.5 truncate font-mono text-[11px] leading-tight text-muted-foreground">
+                    {account.tokenMasked}
+                  </div>
+                )}
+
+                {/* 第三行：域名 tag。最多两个，超出的只用 +N 提示，不再列出名字 */}
+                {loaded && zoneCount > 0 ? (
+                  <div className="mt-1 flex items-center gap-1 overflow-hidden">
+                    {tagInfo.shown.map((z) => (
+                      <span
+                        key={z}
+                        className="max-w-[calc(50%-0.25rem)] shrink-0 truncate rounded border border-border/60 bg-background/60 px-1 py-px font-mono text-[10px] leading-tight text-muted-foreground"
+                        title={z}
+                      >
+                        {z}
+                      </span>
+                    ))}
+                    {tagInfo.overflow > 0 ? (
+                      <span
+                        className="shrink-0 rounded bg-muted px-1 py-px text-[10px] leading-tight text-muted-foreground"
+                        title={hiddenZoneTitle(zones, zoneCount)}
+                      >
+                        +{tagInfo.overflow}
+                      </span>
+                    ) : null}
+                  </div>
                 ) : null}
-                {loaded && abuseCount > 0 ? (
-                  <Badge
-                    variant={abuseHasPending ? 'destructive' : 'outline'}
-                    className="h-3.5 gap-0.5 px-1 text-[9px] leading-none"
-                  >
-                    <AlertTriangleIcon className="size-2" />
-                    {abuseCount}
-                  </Badge>
-                ) : null}
-              </span>
+              </div>
+
+              {/* 菜单：独立列，不遮挡任何内容 */}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      aria-label={`${account.name} 的操作`}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  }
+                >
+                  <MoreHorizontalIcon />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-36">
+                  <DropdownMenuItem onClick={onEdit}>编辑账户</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                    删除账户
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
+          </TooltipTrigger>
 
-            {/* 第二行：邮箱或备注，二选一（有备注时优先，它更能帮人定位） */}
-            {remark ? (
-              <div className="mt-0.5 truncate text-[11px] leading-tight text-primary">
-                {remark}
-              </div>
-            ) : email ? (
-              <div className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground">
-                {email}
-              </div>
-            ) : (
-              <div className="mt-0.5 truncate font-mono text-[11px] leading-tight text-muted-foreground">
-                {account.tokenMasked}
-              </div>
-            )}
-
-            {/* 第三行：域名 tag。最多两个，超出的只用 +N 提示，不再列出名字 */}
-            {loaded && zoneCount > 0 ? (
-              <div className="mt-1 flex items-center gap-1 overflow-hidden">
-                {tagInfo.shown.map((z) => (
-                  <span
-                    key={z}
-                    className="max-w-[calc(50%-0.25rem)] shrink-0 truncate rounded border border-border/60 bg-background/60 px-1 py-px font-mono text-[10px] leading-tight text-muted-foreground"
-                    title={z}
-                  >
-                    {z}
-                  </span>
-                ))}
-                {tagInfo.overflow > 0 ? (
-                  <span
-                    className="shrink-0 rounded bg-muted px-1 py-px text-[10px] leading-tight text-muted-foreground"
-                    title={hiddenZoneTitle(zones, zoneCount)}
-                  >
-                    +{tagInfo.overflow}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          {/* 菜单：独立列，不遮挡任何内容 */}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus:opacity-100"
-                  aria-label={`${account.name} 的操作`}
-                  onClick={(e) => e.stopPropagation()}
-                />
-              }
-            >
-              <MoreHorizontalIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-36">
-              <DropdownMenuItem onClick={onEdit}>编辑账户</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                删除账户
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </TooltipTrigger>
-
-        <TooltipContent
-          side="right"
-          sideOffset={10}
-          className="w-80 max-w-none items-start rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg"
-        >
-          <AccountTooltip
-            account={account}
-            summary={summary}
-            loaded={loaded}
-          />
-        </TooltipContent>
-      </Tooltip>
+          <TooltipContent
+            side="right"
+            sideOffset={10}
+            className="w-80 max-w-none items-start rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg"
+          >
+            <AccountTooltip account={account} summary={summary} loaded={loaded} />
+          </TooltipContent>
+        </Tooltip>
       </div>
     </>
   )
@@ -876,9 +862,7 @@ function AccountTooltip({ account, summary, loaded }) {
       {/* 头部 */}
       <div>
         <div className="text-sm font-semibold">{account.name}</div>
-        {summary.email ? (
-          <div className="text-muted-foreground">{summary.email}</div>
-        ) : null}
+        {summary.email ? <div className="text-muted-foreground">{summary.email}</div> : null}
         {summary.remark ? (
           <div className="mt-1 rounded bg-primary/10 px-1.5 py-0.5 text-primary">
             {summary.remark}
@@ -931,9 +915,7 @@ function AccountTooltip({ account, summary, loaded }) {
                 </span>
               ))}
               {zonesMore > 0 ? (
-                <span className="text-[10px] text-muted-foreground">
-                  还有 {zonesMore} 个…
-                </span>
+                <span className="text-[10px] text-muted-foreground">还有 {zonesMore} 个…</span>
               ) : null}
             </div>
           </div>

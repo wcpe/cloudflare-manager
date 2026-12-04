@@ -1,0 +1,363 @@
+# 快照发布：产出可用于验证的预发布版本，不占用 latest 标签。
+#
+# 用途：PR 阶段想装到真机上验证、或给他人试用，又不希望污染正式版本线。
+#
+# 五个关键约束：
+#   1. 只手动触发。快照不该随「合并到 master」自动发生——那会让
+#      npm 上堆满无人使用的版本，且每次都要跑满多平台构建。
+#   2. 发布到 `snapshot` 标签而非 `latest`。这样 `npm i -g cloudflare-manager-mcp`
+#      仍装正式版，尝鲜者必须显式 `@snapshot`。
+#   3. 版本号带时间戳与提交短哈希，保证唯一（npm 不允许重复发布同一版本）
+#      且能从版本号直接定位到源码状态。
+#   4. 提交 SHA 只解析一次。分支名在每次 checkout 时都会重新解析，
+#      若中途有新提交，就会出现「A 的二进制 + B 的启动器」这种混合产物，
+#      而版本号只指向其中一个。因此 verify 解析出完整 SHA 后固定给后续任务，
+#      未指定 ref 时直接用触发工作流的 github.sha。
+#   5. 发布任务不检出、不执行被发布的代码。构建任务产出可发布的 tgz，
+#      发布任务只做「下载 + npm publish」。它因此不需要 pnpm install，
+#      也就没有 pnpm 钩子（.pnpmfile.cjs 等）在那台持有发布身份的机器上执行。
+name: 快照发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要构建的分支/标签/提交（留空则用触发本次运行的提交）'
+        required: false
+        type: string
+      dry_run:
+        description: '仅构建并上传制品，不发布到 npm'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: snapshot-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  # 工作流默认最小权限，不在这里授予发布身份。
+  # OIDC 的 id-token: write 只在 publish 任务上单独声明：
+  #   - 构建任务会执行被构建 ref 的代码，绝不能同时持有发布身份；
+  #   - dry_run 时 publish 任务整个不启用，于是没有任何任务能拿到身份，
+  #     而不是「先授予、再跳过发布步骤」。
+  contents: read
+
+env:
+  CGO_ENABLED: '0'
+
+jobs:
+  # 先跑完整检查：快照也是要给人装的，带着失败测试发出去会浪费时间。
+  # 同时把要构建的提交 SHA 固定下来，供后续任务复用。
+  verify:
+    name: 发布前检查
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # 只在这里解析一次 ref：后续任务按 SHA 检出，避免分支中途前进
+      - name: 固定本次构建的提交
+        id: resolve
+        run: |
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "本次快照基于提交：$SHA"
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/web/go.mod
+          cache-dependency-path: apps/web/go.sum
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:ui
+      - run: pnpm lint
+
+      - name: Go 测试
+        working-directory: apps/web
+        run: go test ./...
+
+  # 构建任务：产出可直接发布的 tgz（版本号、workspace 依赖替换都已落定），
+  # 交给 publish 任务。它全程只有只读权限。
+  build:
+    name: 构建快照产物
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      artifact: ${{ steps.ver.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # 用 verify 固定的 SHA，而不是分支名：分支可能已经前进
+          ref: ${{ needs.verify.outputs.sha }}
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/web/go.mod
+          cache-dependency-path: apps/web/go.sum
+
+      - run: pnpm install --frozen-lockfile
+
+      # 快照版本：基础版本来自 package.json，拼接日期与提交短哈希。
+      # 用 UTC 日期避免跨时区导致同一提交产生不同版本号。
+      #
+      # 短哈希加 g 前缀：语义化版本的预发布段里，以 0 开头的纯数字
+      # （例如 0123456）不是合法的数字标识，npm 会直接拒绝。
+      # g 前缀是 git 描述里的通行写法，顺带说明这段是提交哈希。
+      # 同时用 ${GITHUB_SHA} 取提交，值来自 GitHub 而非分支解析结果。
+      - name: 计算快照版本
+        id: ver
+        env:
+          REF_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          BASE=$(node -p "require('./apps/mcp/package.json').version" | sed 's/-.*//')
+          STAMP=$(date -u +%Y%m%d%H%M%S)
+          SHA=$(echo "$REF_SHA" | cut -c1-7)
+          VERSION="${BASE}-snapshot.${STAMP}.g${SHA}"
+          ARTIFACT="snapshot-dist-${VERSION}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          echo "快照版本：$VERSION"
+
+      - name: 同步所有包版本
+        run: node scripts/set-version.mjs ${{ steps.ver.outputs.version }}
+
+      - name: 构建前端
+        run: pnpm build:ui
+
+      - name: 编译全部平台二进制
+        run: node apps/mcp/scripts/build-binaries.mjs
+
+      # 冒烟测试必须在打包前跑：它会用真实二进制验证 launcher 转发与
+      # MCP stdio 协议。此处只在 linux-x64 上验证（runner 即该平台）。
+      - name: 冒烟测试
+        run: node apps/mcp/scripts/smoke.mjs
+
+      # 在这里（只读权限下）用 pnpm 打包：workspace:* 的替换需要 pnpm
+      # 解析 workspace 链接，npm pack 不会替换，会留下无法安装的依赖声明。
+      # 打出的 tgz 交给 publish 任务，后者因此不必再装依赖、也不必执行
+      # 本仓库的任何脚本。
+      - name: 打包六个包
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p dist
+          node -e '
+            const { readdirSync, readFileSync, writeFileSync } = require("node:fs");
+            const { join, relative, sep } = require("node:path");
+            const { execFileSync } = require("node:child_process");
+
+            const version = process.env.VERSION;
+            const out = join(process.cwd(), "dist");
+            const dirs = ["apps/mcp"].concat(
+              readdirSync("apps/mcp/platforms").map((d) => join("apps/mcp/platforms", d))
+            );
+
+            // Windows 上 pnpm 是 .cmd，execFile 直接 spawn 会 ENOENT，
+            // 只能经 cmd.exe 解释。为避免绝对路径参与命令行拼接（路径含空格
+            // 或引号时会被拆开），这里传给 cmd 的是「相对包目录」的路径：
+            // 它由 path.relative 算出，只有 .. 与目录名。
+            const pack = (dir) => {
+              if (process.platform === "win32") {
+                const rel = relative(dir, out).split(sep).join("/");
+                execFileSync(
+                  process.env.ComSpec || "cmd.exe",
+                  ["/d", "/s", "/c", `pnpm.cmd pack --pack-destination ${rel}`],
+                  { cwd: dir, stdio: "inherit" }
+                );
+                return;
+              }
+              execFileSync("pnpm", ["pack", "--pack-destination", out], {
+                cwd: dir,
+                stdio: "inherit",
+              });
+            };
+
+            const manifest = [];
+            for (const dir of dirs) {
+              const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+              if (pkg.version !== version) {
+                console.error(`${dir} 版本为 ${pkg.version}，期望 ${version}`);
+                process.exit(1);
+              }
+              pack(dir);
+              manifest.push({
+                name: pkg.name,
+                version: pkg.version,
+                file: `${pkg.name}-${version}.tgz`,
+              });
+            }
+            writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 2));
+            console.log(`已打包 ${manifest.length} 个包`);
+          '
+
+      - name: 上传发布制品
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.artifact }}
+          path: dist
+          retention-days: 14
+
+      - name: 汇总
+        run: |
+          echo "### 快照构建完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 版本：\`${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 提交：\`${{ needs.verify.outputs.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 制品：\`${{ steps.ver.outputs.artifact }}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "- npm：**未发布**（dry_run），制品可从上方 Artifact 手动下载" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 发布任务：唯一持有发布身份的地方。
+  #
+  # 它不检出代码、不装依赖、不跑仓库脚本——只下载构建好的 tgz 并调用
+  # npm publish。这样即使被构建的 ref 来自外部贡献者，其 pnpm 钩子、
+  # postinstall 之类也完全没有执行机会。
+  publish:
+    name: 发布快照到 npm
+    needs: [verify, build]
+    # dry_run 时整个任务不启用：权限随之不存在，而不是授予后跳过步骤
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # OIDC 可信发布必需（无 NPM_TOKEN 时走这条）
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          # registry-url 让 setup-node 写入 .npmrc 的 registry 配置，
+          # 发布时才能识别 NODE_AUTH_TOKEN / OIDC
+          registry-url: 'https://registry.npmjs.org'
+
+      # Node 22 自带 npm 为 10.9.x，而 OIDC 可信发布要求 npm >= 11.5.1。
+      # 版本不够时 npm 不认识该流程，会回退成匿名发布并以 401/403 失败。
+      - name: 升级 npm（OIDC 可信发布要求 >= 11.5.1）
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node -e '
+            const min = [11, 5, 1];
+            const cur = require("child_process")
+              .execSync("npm --version").toString().trim().split(".").map(Number);
+            for (let i = 0; i < 3; i++) {
+              if (cur[i] > min[i]) break;
+              if (cur[i] < min[i]) {
+                console.error(`npm ${cur.join(".")} 低于要求的 ${min.join(".")}`);
+                process.exit(1);
+              }
+            }
+            console.log(`npm ${cur.join(".")} 满足 OIDC 发布要求`);
+          '
+
+      - name: 下载发布制品
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+
+      # ── 发布认证：与 release.yml 同一套自适应逻辑 ────────
+      # 有 NPM_TOKEN 就用 token（引导期），否则走 OIDC 可信发布。
+      - name: 判断发布认证方式
+        id: auth
+        env:
+          HAS_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
+            echo "使用 NPM_TOKEN 发布（引导模式）"
+          else
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+            echo "使用 OIDC 可信发布"
+          fi
+
+      # OIDC 模式要清掉残留的认证配置，否则 npm 会优先用失效的 token。
+      # 这里没有 checkout，所以 .npmrc 只可能是 setup-node 写的或用户级的。
+      - name: 清理 npm 认证配置（OIDC 模式）
+        if: steps.auth.outputs.mode == 'oidc'
+        run: rm -f "$HOME/.npmrc"
+
+      # 顺序：先平台包、后主包。主包按精确版本引用平台包，
+      # 顺序反了会因「找不到匹配版本」失败。
+      #
+      # 版本号从 manifest.json 读文件得到，不做 shell 字符串拼接，
+      # 避免构建产物里的内容被当成命令执行。
+      - name: 发布到 snapshot 标签
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          MAIN_PACKAGE: cloudflare-manager-mcp
+          DIST_TAG: snapshot
+        run: |
+          node -e '
+            const { readFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const { spawnSync } = require("node:child_process");
+
+            const mainName = process.env.MAIN_PACKAGE;
+            const tag = process.env.DIST_TAG;
+            // Windows 上 npm 是 .cmd，spawn 需要经 cmd.exe；CI 跑在 Linux 上，
+            // 保留这层判断便于本地复现同一步骤。
+            const win = process.platform === "win32";
+            const all = JSON.parse(readFileSync(join("dist", "manifest.json"), "utf8"));
+            const platforms = all.filter((p) => p.name !== mainName);
+            const main = all.filter((p) => p.name === mainName);
+            if (main.length !== 1) {
+              console.error("清单里找不到主包");
+              process.exit(1);
+            }
+
+            for (const pkg of [...platforms, ...main]) {
+              // 必须带 ./ 前缀：npm 会把 "dist/x.tgz" 这种裸相对路径
+              // 当成 github:dist/x.tgz 去解析（报 EALLOWGIT），
+              // 加了 ./ 才按本地文件处理。
+              const file = `./dist/${pkg.name}-${pkg.version}.tgz`;
+              console.log(`── 发布 ${pkg.name}@${pkg.version}`);
+              const args = ["publish", file, "--access", "public", "--tag", tag, "--ignore-scripts"];
+              const r = win
+                ? spawnSync(
+                    process.env.ComSpec || "cmd.exe",
+                    ["/d", "/s", "/c", `npm.cmd ${args.join(" ")}`],
+                    { stdio: "inherit" }
+                  )
+                : spawnSync("npm", args, { stdio: "inherit" });
+              if (r.status !== 0) process.exit(r.status ?? 1);
+            }
+            console.log("全部包发布完成");
+
+          '
+
+      - name: 汇总
+        run: |
+          echo "### 快照发布完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 版本：\`${{ needs.build.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 提交：\`${{ needs.verify.outputs.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 安装：\`npm i -g cloudflare-manager-mcp@${{ needs.build.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
