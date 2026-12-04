@@ -24,6 +24,19 @@ func installDataDir() (string, error) {
 	return filepath.Join(home, ".local"), nil
 }
 
+// installStateDir 返回本程序专用的状态目录，用于存放安装归属记录。
+//
+// 不能像 Windows 那样直接放在 installDataDir() 下：Unix 的 ~/.local 是
+// 众多工具共享的位置，往里面写一个通用的 install.json 会与别人撞名。
+// 因此按 XDG 约定放进 ~/.local/share/cloudflare-manager。
+func installStateDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("无法定位用户主目录：%w", err)
+	}
+	return filepath.Join(home, ".local", "share", "cloudflare-manager"), nil
+}
+
 // ensureInPath 检查 ~/.local/bin 是否已在 PATH 中。
 //
 // Unix 上不自动改写 shell 配置文件（.bashrc / .zshrc 等）：

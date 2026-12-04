@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -49,7 +50,7 @@ func installTargetPath(dataDir string) string {
 	return filepath.Join(dataDir, installDirName, installedBinaryName())
 }
 
-// installRecordName 是安装归属记录的文件名，与 bin/ 同级存放。
+// installRecordName 是安装归属记录的文件名。
 const installRecordName = "install.json"
 
 // installRecord 记录「那个目标文件是本程序装的」。
@@ -64,10 +65,9 @@ type installRecord struct {
 }
 
 // installRecordPath 返回归属记录文件的路径。
-func installRecordPath(dataDir string) string {
-	return filepath.Join(dataDir, installRecordName)
+func installRecordPath(stateDir string) string {
+	return filepath.Join(stateDir, installRecordName)
 }
-
 // fileSHA256 计算文件内容的摘要。
 func fileSHA256(path string) (string, error) {
 	data, err := os.ReadFile(path)
@@ -82,8 +82,8 @@ func fileSHA256(path string) (string, error) {
 //
 // 记录损坏一律当作「无法确认归属」处理，让调用方走「拒绝操作」的分支，
 // 而不是因为读不出来就当作可以随便覆盖。
-func readInstallRecord(dataDir string) *installRecord {
-	data, err := os.ReadFile(installRecordPath(dataDir))
+func readInstallRecord(stateDir string) *installRecord {
+	data, err := os.ReadFile(installRecordPath(stateDir))
 	if err != nil {
 		return nil
 	}
@@ -95,25 +95,28 @@ func readInstallRecord(dataDir string) *installRecord {
 }
 
 // writeInstallRecord 写入归属记录。
-func writeInstallRecord(dataDir string, rec installRecord) error {
+func writeInstallRecord(stateDir string, rec installRecord) error {
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		return fmt.Errorf("创建状态目录失败：%w", err)
+	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return fmt.Errorf("序列化安装记录失败：%w", err)
 	}
 	data = append(data, '\n')
-	if err := os.WriteFile(installRecordPath(dataDir), data, 0o644); err != nil {
+	if err := os.WriteFile(installRecordPath(stateDir), data, 0o644); err != nil {
 		return fmt.Errorf("写入安装记录失败：%w", err)
 	}
 	return nil
 }
 
 // rememberInstall 为刚装好的文件登记归属。
-func rememberInstall(dataDir, target string) error {
+func rememberInstall(stateDir, target string) error {
 	sum, err := fileSHA256(target)
 	if err != nil {
 		return err
 	}
-	return writeInstallRecord(dataDir, installRecord{
+	return writeInstallRecord(stateDir, installRecord{
 		Path:    target,
 		SHA256:  sum,
 		Version: version,
@@ -123,8 +126,20 @@ func rememberInstall(dataDir, target string) error {
 // ownedByUs 判断 target 是否确实由本程序安装。
 //
 // 返回的第二个值说明判断依据，用于在拒绝时告诉用户「为什么认不出来」。
-func ownedByUs(dataDir, target string) (bool, string) {
-	rec := readInstallRecord(dataDir)
+func ownedByUs(stateDir, target string) (bool, string) {
+	// 先看文件本身：用 Lstat 而不是 Stat，因为后者会跟随软链接。
+	// 失效的软链接 Stat 会报「不存在」，容易被误判成「目标为空、可以直接装」，
+	// 进而把一个属于别人的链接顶掉。软链接一律不认为是我们装的——
+	// 本程序只安装普通文件。
+	info, statErr := os.Lstat(target)
+	if statErr != nil {
+		return false, "目标不存在"
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return false, "目标是一个软链接，不是本程序安装的普通文件"
+	}
+
+	rec := readInstallRecord(stateDir)
 	if rec == nil {
 		return false, "没有找到本程序的安装记录"
 	}
@@ -140,7 +155,6 @@ func ownedByUs(dataDir, target string) (bool, string) {
 	}
 	return true, "与安装记录一致"
 }
-
 // runInstall 实现 `cfm install`。
 func runInstall(args []string, stdout, stderr io.Writer) int {
 	// --force 是覆盖已存在目标的唯一途径：默认必须能确认归属才动手，
@@ -194,6 +208,16 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "该目录已在 PATH 中\n")
 	}
 
+	// PATH 里可能已经有别的 cfm（最常见的是 npm 全局安装的启动器）。
+	// 终端按 PATH 顺序查找命令，先命中的那个才是用户实际敲到的；
+	// 那种情况下本程序装好了却"没生效"，用户很难自己看出原因。
+	if other, lookErr := exec.LookPath(installedBinaryName()); lookErr == nil && !samePath(other, target) {
+		fmt.Fprintf(stderr, "\n警告：PATH 中还有一个更靠前的 %s：%s\n", installedBinaryName(), other)
+		fmt.Fprintf(stderr, "输入 cfm 时会先运行它，而不是刚装好的这个。\n")
+		fmt.Fprintf(stderr, "如需改用刚装好的版本，请移除上面那个（例如 npm uninstall -g cloudflare-manager-mcp），\n")
+		fmt.Fprintf(stderr, "或直接使用完整路径执行：%s\n", target)
+	}
+
 	fmt.Fprintf(stdout, "\n现在可以在任意目录执行：cfm help\n")
 	return 0
 }
@@ -204,6 +228,10 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 // 安装目录是与其他工具共享的，同名文件不一定属于我们。
 func performInstall(src string, force bool) (string, error) {
 	dataDir, err := installDataDir()
+	if err != nil {
+		return "", err
+	}
+	stateDir, err := installStateDir()
 	if err != nil {
 		return "", err
 	}
@@ -218,15 +246,17 @@ func performInstall(src string, force bool) (string, error) {
 	if samePath(src, target) {
 		// 仍补写归属记录：早于本功能安装的旧版本没有记录，
 		// 补上之后 uninstall 才能识别出这个文件属于我们。
-		if err := rememberInstall(dataDir, target); err != nil {
+		if err := rememberInstall(stateDir, target); err != nil {
 			return "", err
 		}
 		return target, nil
 	}
 
-	// 目标已存在时要先确认归属，否则可能顶掉别的工具的同名程序
-	if _, statErr := os.Stat(target); statErr == nil {
-		owned, why := ownedByUs(dataDir, target)
+	// 目标已存在时要先确认归属，否则可能顶掉别的工具的同名程序。
+	// 用 Lstat 而不是 Stat：Stat 会跟随软链接，失效链接会被看成
+	// 「不存在」，从而绕过归属检查直接替换。
+	if _, statErr := os.Lstat(target); statErr == nil {
+		owned, why := ownedByUs(stateDir, target)
 		if !owned && !force {
 			return "", fmt.Errorf(
 				"目标位置已存在文件，且无法确认它由本程序安装：%s\n原因：%s\n"+
@@ -242,11 +272,11 @@ func performInstall(src string, force bool) (string, error) {
 	if err := copyExecutable(src, target); err != nil {
 		return "", err
 	}
-	if err := rememberInstall(dataDir, target); err != nil {
+	if err := rememberInstall(stateDir, target); err != nil {
 		return "", err
 	}
 	return target, nil
-}
+	}
 
 // copyExecutable 复制可执行文件并赋予执行权限。
 //
@@ -290,6 +320,15 @@ func copyExecutable(src, dst string) error {
 			}
 		}
 		_ = os.Remove(tmp)
+		// Windows 上后台服务正占用着目标 exe 时，删不掉也换不了。
+		// 这个报错原文（Access is denied / being used by another process）
+		// 对用户几乎没有指导意义，因此这里补一句可执行的指引。
+		if isWindows() {
+			return fmt.Errorf(
+				"安装到目标位置失败：%w\n"+
+					"目标文件可能正被后台服务占用。请先执行 cfm stop 停掉服务，\n"+
+					"再用下载好的新版重新执行 install", err)
+		}
 		return fmt.Errorf("安装到目标位置失败：%w", err)
 	}
 	return nil
@@ -314,6 +353,11 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
+	stateDir, err := installStateDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 
 	// 测试环境一律拒绝：install 已经把「测试不产生持久副作用」作为原则，
 	// uninstall 同样不能例外。Windows 上目标目录由 LOCALAPPDATA 推导，
@@ -325,7 +369,8 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 	}
 
 	target := installTargetPath(dataDir)
-	if _, statErr := os.Stat(target); statErr != nil {
+	// Lstat：失效的软链接 Stat 会报不存在，会被误判成「没装过」而漏删
+	if _, statErr := os.Lstat(target); statErr != nil {
 		fmt.Fprintf(stdout, "未安装到标准目录（%s）\n", target)
 		return 0
 	}
@@ -341,7 +386,7 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// 删除前确认归属：安装目录与其他工具共享，同名文件可能是别人的
-	owned, why := ownedByUs(dataDir, target)
+	owned, why := ownedByUs(stateDir, target)
 	if !owned && !force {
 		fmt.Fprintf(stderr, "目标文件无法确认由本程序安装：%s\n", target)
 		fmt.Fprintf(stderr, "原因：%s\n", why)
@@ -357,7 +402,7 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	// 记录一并清掉，避免下次安装时误判
-	_ = os.Remove(installRecordPath(dataDir))
+	_ = os.Remove(installRecordPath(stateDir))
 	fmt.Fprintf(stdout, "已删除：%s\n", target)
 
 	removed, pathErr := removeFromPath(filepath.Dir(target))

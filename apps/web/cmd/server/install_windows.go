@@ -39,6 +39,14 @@ func installDataDir() (string, error) {
 	return parent, nil
 }
 
+// installStateDir 返回本程序专用的状态目录，用于存放安装归属记录。
+//
+// Windows 上 installDataDir() 已经是 %LOCALAPPDATA%\cloudflare-manager
+// 这样带程序名的专用目录，直接用它即可。
+func installStateDir() (string, error) {
+	return installDataDir()
+}
+
 // ensureInPath 把 dir 加入当前用户的 PATH，返回是否发生了改变。
 //
 // 只改 HKCU 下的用户 PATH：

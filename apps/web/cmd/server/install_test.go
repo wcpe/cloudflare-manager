@@ -132,8 +132,8 @@ func TestUninstallRejectsUnknownArgs(t *testing.T) {
 //
 // 这是防止覆盖/删除其它工具同名文件的核心判据，缺失记录只能保守处理。
 func TestOwnedByUsWithoutRecord(t *testing.T) {
-	dataDir := t.TempDir()
-	target := installTargetPath(dataDir)
+	stateDir := t.TempDir()
+	target := installTargetPath(stateDir)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatalf("创建目录失败：%v", err)
 	}
@@ -141,7 +141,7 @@ func TestOwnedByUsWithoutRecord(t *testing.T) {
 		t.Fatalf("预置目标失败：%v", err)
 	}
 
-	owned, why := ownedByUs(dataDir, target)
+	owned, why := ownedByUs(stateDir, target)
 	if owned {
 		t.Error("没有安装记录时不应认定归属")
 	}
@@ -152,19 +152,19 @@ func TestOwnedByUsWithoutRecord(t *testing.T) {
 
 // 归属记录：记录与文件摘要一致才算我们装的。
 func TestOwnedByUsMatchesDigest(t *testing.T) {
-	dataDir := t.TempDir()
-	target := installTargetPath(dataDir)
+	stateDir := t.TempDir()
+	target := installTargetPath(stateDir)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatalf("创建目录失败：%v", err)
 	}
 	if err := os.WriteFile(target, []byte("our-binary"), 0o755); err != nil {
 		t.Fatalf("预置目标失败：%v", err)
 	}
-	if err := rememberInstall(dataDir, target); err != nil {
+	if err := rememberInstall(stateDir, target); err != nil {
 		t.Fatalf("写入安装记录失败：%v", err)
 	}
 
-	if owned, why := ownedByUs(dataDir, target); !owned {
+	if owned, why := ownedByUs(stateDir, target); !owned {
 		t.Errorf("刚登记归属的文件应被认定为我们装的：%s", why)
 	}
 
@@ -172,27 +172,62 @@ func TestOwnedByUsMatchesDigest(t *testing.T) {
 	if err := os.WriteFile(target, []byte("replaced-by-other"), 0o755); err != nil {
 		t.Fatalf("改写目标失败：%v", err)
 	}
-	if owned, _ := ownedByUs(dataDir, target); owned {
+	if owned, _ := ownedByUs(stateDir, target); owned {
 		t.Error("文件被替换后不应继续认定归属")
 	}
 }
 
 // 归属记录损坏时不能误判为「属于我们」。
 func TestOwnedByUsIgnoresBrokenRecord(t *testing.T) {
-	dataDir := t.TempDir()
-	target := installTargetPath(dataDir)
+	stateDir := t.TempDir()
+	target := installTargetPath(stateDir)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatalf("创建目录失败：%v", err)
 	}
 	if err := os.WriteFile(target, []byte("whatever"), 0o755); err != nil {
 		t.Fatalf("预置目标失败：%v", err)
 	}
-	if err := os.WriteFile(installRecordPath(dataDir), []byte("{ not json"), 0o644); err != nil {
+	if err := os.WriteFile(installRecordPath(stateDir), []byte("{ not json"), 0o644); err != nil {
 		t.Fatalf("写入损坏记录失败：%v", err)
 	}
 
-	if owned, _ := ownedByUs(dataDir, target); owned {
+	if owned, _ := ownedByUs(stateDir, target); owned {
 		t.Error("记录损坏时不应认定归属")
+	}
+}
+
+// 软链接一律不认为是我们装的。
+//
+// 本程序只安装普通文件，从不创建软链接。若目标位置是一个别人放的软链接
+// （尤其是失效链接），Stat 会说「不存在」，很容易被误判成可以放心覆盖，
+// 结果把别人的链接顶掉。因此归属判定必须先看 Lstat 拿到的文件类型。
+func TestOwnedByUsRejectsSymlink(t *testing.T) {
+	stateDir := t.TempDir()
+	target := installTargetPath(stateDir)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("创建目录失败：%v", err)
+	}
+
+	// 指向一个并不存在的路径：模拟常见的失效软链接
+	if err := os.Symlink(filepath.Join(stateDir, "no-such-file"), target); err != nil {
+		t.Skipf("当前环境不支持创建软链接：%v", err)
+	}
+
+	// 即便补上一份「看起来合法」的记录，也不应把软链接认成自己的
+	if err := writeInstallRecord(stateDir, installRecord{
+		Path:    target,
+		SHA256:  "whatever",
+		Version: "0.0.0",
+	}); err != nil {
+		t.Fatalf("写入记录失败：%v", err)
+	}
+
+	owned, why := ownedByUs(stateDir, target)
+	if owned {
+		t.Error("软链接不应被认定为本程序安装的文件")
+	}
+	if !strings.Contains(why, "软链接") {
+		t.Errorf("应说明目标是软链接，实际原因：%s", why)
 	}
 }
 

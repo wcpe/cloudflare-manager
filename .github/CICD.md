@@ -2,11 +2,11 @@
 
 ## 工作流一览
 
-| 文件 | 触发 | 作用 | 会发布吗 |
-|---|---|---|---|
-| `ci.yml` | PR / push master | 测试、lint、多平台编译检查 | **否** |
-| `snapshot.yml` | 手动 | 构建预发布版本，发到 npm 的 `snapshot` 标签 | 是（可选择 dry-run） |
-| `release.yml` | push `v*` 标签 | 正式发布，发 `latest` + 创建 GitHub Release | 是 |
+| 文件           | 触发             | 作用                                        | 会发布吗             |
+| -------------- | ---------------- | ------------------------------------------- | -------------------- |
+| `ci.yml`       | PR / push master | 测试、lint、多平台编译检查                  | **否**               |
+| `snapshot.yml` | 手动             | 构建预发布版本，发到 npm 的 `snapshot` 标签 | 是（可选择 dry-run） |
+| `release.yml`  | push `v*` 标签   | 正式发布，发 `latest` + 创建 GitHub Release | 是                   |
 
 ## 分支保护
 
@@ -104,9 +104,9 @@ Token 需要 **Read and write** 权限，且必须能发布 scope 内的包。
 
 `release.yml` 与 `snapshot.yml` 会按**是否配置了 `NPM_TOKEN`** 自动切换，无需改代码：
 
-| 条件 | 模式 | 说明 |
-|---|---|---|
-| 有 `NPM_TOKEN` | Token | 引导阶段使用 |
+| 条件             | 模式          | 说明             |
+| ---------------- | ------------- | ---------------- |
+| 有 `NPM_TOKEN`   | Token         | 引导阶段使用     |
 | 没有 `NPM_TOKEN` | OIDC 可信发布 | 首选，无长期凭据 |
 
 判断逻辑在「判断发布认证方式」这一步，用 `secrets.NPM_TOKEN != ''` 落到 env 再判断
@@ -158,13 +158,13 @@ gh secret delete NPM_TOKEN --repo wcpe/cloudflare-manager
 
 **前置条件**（本项目均已满足）：
 
-| 要求 | 状态 |
-|---|---|
-| npm CLI ≥ 11.5.1 | 工作流会 `npm install -g npm@latest` 并校验版本 ✓ |
-| Node ≥ 22.14 | CI 用 22 ✓ |
-| GitHub 托管 runner | ✓（自托管不支持） |
-| 公开仓库 | ✓ PUBLIC |
-| `repository.url` 与仓库精确匹配 | ✓ 六个包全有，发布前会校验 |
+| 要求                            | 状态                                              |
+| ------------------------------- | ------------------------------------------------- |
+| npm CLI ≥ 11.5.1                | 工作流会 `npm install -g npm@latest` 并校验版本 ✓ |
+| Node ≥ 22.14                    | CI 用 22 ✓                                        |
+| GitHub 托管 runner              | ✓（自托管不支持）                                 |
+| 公开仓库                        | ✓ PUBLIC                                          |
+| `repository.url` 与仓库精确匹配 | ✓ 六个包全有，发布前会校验                        |
 
 OIDC 模式下 npm 会自动生成 **provenance 证明**（公开仓库 + 公开包 + OIDC 三个条件
 同时满足时默认启用），用户可验证包确实由本仓库的该工作流构建。这是 token 方案
@@ -172,57 +172,78 @@ OIDC 模式下 npm 会自动生成 **provenance 证明**（公开仓库 + 公开
 
 ## 发布时的两个易错点
 
-**一、主包必须用 `pnpm publish`，不能用 `npm publish`。**
+**一、主包必须由 pnpm 打包。**
 
 主包的 `optionalDependencies` 写的是 pnpm 的 `workspace:*` 协议，只有 pnpm
 会在打包时把它替换成实际版本号。实测：
 
-| 命令 | 打包结果 |
-|---|---|
-| `pnpm pack` | `"0.1.0"`（正确） |
-| `npm pack` | `"workspace:*"`（无法解析） |
+| 命令        | 打包结果                    |
+| ----------- | --------------------------- |
+| `pnpm pack` | `"0.1.0"`（正确）           |
+| `npm pack`  | `"workspace:*"`（无法解析） |
 
-用 npm 发布出去的包会带着无效的 `workspace:*`，用户安装时找不到平台包，
-CLI 与 MCP 都跑不起来。两个工作流的主包发布步骤都因此改用
-`pnpm publish --no-git-checks`。
+CLI 与 MCP 都跑不起来。因此两个工作流都是先用 `pnpm pack` 打出 tgz，
+再用 `npm publish` 发布这个 tgz。
 
 **二、六个包都要有 `repository.url`，平台包也不例外。**
 
 npm 的可信发布会校验 `repository.url` 与触发仓库是否一致。平台包各有独立
 清单、不继承主包字段，漏写会让**第一个平台包就被注册表拒绝**。
-`release.yml` 的 `validate` 任务在发布前会校验六个包的该字段。
+`release.yml` 的 `validate` 任务与 `scripts/publish-dist.mjs` 都会校验该字段。
 
 ## 构建与发布权限分离（仅快照工作流）
 
-快照可以被指定成任意 ref（包括 PR 分支），被构建的代码是不可信的。因此
-`snapshot.yml` 拆成三个任务：
+快照可以被指定成任意 ref（包括外部贡献者的分支），被构建的代码是不可信的。
+因此 `snapshot.yml` 拆成三个任务：
 
-| 任务 | 权限 | 执行什么 |
-|---|---|---|
-| `verify` | `contents: read` | 跑 lint、Go 测试 |
-| `build` | `contents: read` | 编译、冒烟测试、打包载荷 |
-| `publish` | `contents: read` + `id-token: write` | 解包载荷、装依赖、`pnpm publish` |
+| 任务      | 权限                                 | 执行什么                                        |
+| --------- | ------------------------------------ | ----------------------------------------------- |
+| `verify`  | `contents: read`                     | 跑 lint、Go 测试，并把要构建的提交 SHA 固定下来 |
+| `build`   | `contents: read`                     | 编译、冒烟测试、`pnpm pack` 打出六个 tgz        |
+| `publish` | `contents: read` + `id-token: write` | 只下载 tgz 并 `npm publish`                     |
 
-`publish` 任务装依赖时带 `--frozen-lockfile --ignore-scripts`，发布时带
-`--ignore-scripts`：只按 lockfile 建立 workspace 链接，**不执行**被构建 ref
-里的任何包脚本。所以即便那个 ref 藏着恶意 postinstall，也不会在持有发布
-身份的情况下执行。`dry_run` 时该任务整个不启用——权限随之不存在，而不是
-「先授予、再跳过发布步骤」。
+`publish` 任务**不检出代码、不装依赖、不跑仓库脚本**。这一点是关键：
+`--ignore-scripts` 只挡住包的 lifecycle 脚本，挡不住 pnpm 自身加载的项目钩子
+（`.pnpmfile.cjs`、`pnpm-workspace.yaml` 里的配置等）。只要发布任务不安装
+依赖，那条执行路径就根本不存在。`dry_run` 时该任务整个不启用——权限随之
+不存在，而不是「先授予、再跳过发布步骤」。
 
-> **为什么 publish 任务还是必须 `pnpm install`**
+**提交 SHA 只解析一次。** 分支名在每次 checkout 时都会重新解析，若构建后
+分支又有新提交，发布任务可能打包「A 的二进制 + B 的启动器」，而版本号只
+指向其中一个。因此 `verify` 用 `git rev-parse HEAD` 固定 SHA 输出给后续
+任务；未指定 ref 时 `inputs.ref || github.sha` 直接取触发运行的提交。
+
+**版本号来自文件而非 shell 拼接。** 发布任务从 `manifest.json` 读取包名与
+版本，交给 `npm publish` 的是一组固定的 argv，构建产物里的内容不会被当成
+命令执行。相对路径必须写成 `./dist/x.tgz`——裸写 `dist/x.tgz` 会被 npm
+当成 `github:dist/x.tgz` 解析并报 `EALLOWGIT`。
+
+> **为什么必须先 `pnpm pack`**
 >
 > pnpm 解析 `workspace:*` 依赖的是 `node_modules` 里的 workspace 链接，
-> 不是同级目录的 `package.json`。不装依赖直接发布，会得到
-> `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`；即便绕过，依赖也不会
-> 被替换成实际版本号，发出去的包一样装不上。
+> 不是同级目录的 `package.json`。`npm pack` 完全不替换该协议，
+> 发出去的包带着 `workspace:*`，用户装的包找不到平台二进制。
+> 因此打包必须在装好依赖的构建任务里做，且只用 pnpm。
 
+## 正式发布的三个额外约束
 
+**dist-tag 必须显式指定。** npm 拒绝「隐式使用 `latest`」发布预发布版本，
+`1.2.3-rc.1` 这类标签会在第一个平台包就失败。工作流按版本号选择：
+稳定版 → `latest`，带预发布后缀 → `next`。
+
+**可重入。** npm 不接受同版本重复发布。若某次发布中途失败，重跑时已成功
+的包会被跳过——只有当注册表上该版本的内容摘要（`dist.integrity`）与本次
+tgz 完全一致时才跳过；内容不同则直接报错，不会覆盖任何已发布版本。
+`scripts/publish-dist.mjs` 负责这段判断，其余 npm 错误一律如实抛出。
+
+**标签必须指向已合并进默认分支的提交。** 只校验清单版本的话，任何能推
+`v*` 标签的人都能绕过评审发布。因此 `validate` 任务会 `git
+merge-base --is-ancestor`，确认标签提交已在默认分支上，否则中止。
 
 ## 发布包顺序
 
 npm 的 `optionalDependencies` 按精确版本解析，因此必须**先发平台包、后发主包**。
 顺序反了会报 `No matching version found for cloudflare-manager-mcp-<platform>@<version>`。
 
-两个发布工作流都按此顺序执行。若某次发布中途失败，重跑即可——
-npm 不允许重复发布同一版本，已成功的包会因为 `EPUBLISHCONFLICT` 失败，
-这是预期的，不影响后续包。
+两个发布工作流都按此顺序执行（`scripts/publish-dist.mjs` 会检查主包确实排在
+最后）。中途失败直接重跑即可，见上文「可重入」。

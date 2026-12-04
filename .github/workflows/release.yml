@@ -33,8 +33,26 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
+      dist_tag: ${{ steps.check.outputs.dist_tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 需要完整历史与分支信息来判断标签提交是否已在默认分支上
+          fetch-depth: 0
+
+      # 只有「已合并进 master 的提交」才允许发正式版。
+      # 否则任何能推 v* 标签的人（即使没有合并权限）都能绕过评审发布。
+      - name: 校验标签提交已在默认分支上
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$BASE_REF"; then
+            echo "标签提交已在 origin/$BASE_REF 上"
+            exit 0
+          fi
+          echo "::error::标签 $GITHUB_REF_NAME 指向的提交 $GITHUB_SHA 不在 $BASE_REF 上。正式发布只接受已合并进 $BASE_REF 的提交，请先把改动合入 $BASE_REF 再在合并后的提交上打标签。"
+          exit 1
 
       - name: 校验标签与 package.json 版本
         id: check
@@ -58,7 +76,17 @@ jobs:
             exit 1
           fi
 
+          # dist-tag：npm 拒绝「隐式使用默认标签」发布预发布版本，
+          # 因此 1.2.3-rc.1 这类版本必须显式指定 latest 之外的标签。
+          # 稳定版仍发 latest；预发布发 next，避免用户装到候选版本。
+          case "$VERSION" in
+            *-*) DIST_TAG=next ;;
+            *)   DIST_TAG=latest ;;
+          esac
+          echo "dist-tag：$DIST_TAG"
+
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
 
       # 同时核对 5 个平台包版本，漏改任何一个都会让 npm 安装失败
       - name: 校验平台包版本
@@ -206,36 +234,52 @@ jobs:
         if: steps.auth.outputs.mode == 'oidc'
         run: rm -f "$HOME/.npmrc" .npmrc
 
-      # 顺序是「先平台包、后主包」：npm 的 optionalDependencies 按精确版本
-      # 解析，主包先发会因找不到平台包而失败。
-      - name: 发布平台包
+      # 打包与发布分开：先用 pnpm 打出 tgz（workspace:* 的替换只有 pnpm 会做），
+      # 再用 npm 发布这些 tgz。
+      #
+      # 这么做换来两个性质：
+      #   1. 可重入——发布中途失败后重跑，已成功上传的包按「注册表里已有同版本
+      #      且内容一致」跳过，不会因「同版本已存在」卡死在第一个包上。
+      #   2. 显式 dist-tag——npm 拒绝隐式使用 latest 发布预发布版本，
+      #      因此 1.2.3-rc.1 必须带 --tag next，否则第一个包就失败。
+      - name: 打包六个包
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          # 平台包没有 workspace 依赖，用 npm 也能发；但统一用 pnpm，
-          # 避免将来给平台包加依赖时又踩到 workspace:* 不被转换的坑。
-          for dir in apps/mcp/platforms/*/; do
-            echo "── 发布 $dir"
-            (cd "$dir" && pnpm publish --no-git-checks --access public)
-          done
+          mkdir -p dist
+          node -e '
+            const { readdirSync, readFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const { execFileSync } = require("node:child_process");
 
-      - name: 发布主包
+            const version = process.env.VERSION;
+            const out = join(process.cwd(), "dist");
+            const dirs = ["apps/mcp"].concat(
+              readdirSync("apps/mcp/platforms").map((d) => join("apps/mcp/platforms", d))
+            );
+            for (const dir of dirs) {
+              const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+              if (pkg.version !== version) {
+                console.error(`${dir} 版本为 ${pkg.version}，期望 ${version}`);
+                process.exit(1);
+              }
+              execFileSync("pnpm", ["pack", "--pack-destination", out], {
+                cwd: dir,
+                stdio: "inherit",
+              });
+            }
+            console.log(`已打包 ${dirs.length} 个包`);
+          '
+
+      - name: 发布到 npm（可重入）
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        working-directory: apps/mcp
+          VERSION: ${{ needs.validate.outputs.version }}
+          DIST_TAG: ${{ needs.validate.outputs.dist_tag }}
+          MAIN_PACKAGE: cloudflare-manager-mcp
+          GITHUB_REPO: ${{ github.repository }}
         run: |
-          # 必须用 pnpm publish 而不是 npm publish。
-          #
-          # 主包的 optionalDependencies 写的是 pnpm 的 workspace:* 协议，
-          # 只有 pnpm 会在打包时把它替换成实际版本号。实测结果：
-          #   pnpm pack  -> "0.1.0"（正确）
-          #   npm pack   -> "workspace:*"（无法解析）
-          # 用 npm 发布出去的包会带着无效的 workspace:*，
-          # 用户安装时找不到平台包，CLI 与 MCP 都跑不起来。
-          #
-          # --no-git-checks：CI 里没有完整的 git 工作区状态，
-          # pnpm 默认会因「有未提交改动」而拒绝发布。
-          pnpm publish --no-git-checks --access public
+          node scripts/publish-dist.mjs
 
       # Release 说明优先取标签注解，没有注解时用提交信息，
       # 让发布页有可读内容而不是空白

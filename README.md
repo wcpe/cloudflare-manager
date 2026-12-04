@@ -273,6 +273,20 @@ cfm uninstall --force   # 删除无法确认归属的文件
 > `cfm.cmd`、`cfm.ps1`）会把入口硬编码成 `node <js>`，因此「省掉 Node」
 > 只能走独立分发，无法通过改配置实现。
 
+> **从 npm 版切换到独立版时，请先卸载 npm 版**
+>
+> 两个通道都提供 `cfm` 这个命令名，而终端按 PATH 顺序取第一个命中的。
+> npm 全局目录往往排在用户目录之前，所以装好独立版后直接敲 `cfm`，
+> 很可能仍在运行 npm 版（`cfm autostart enable` 也仍会登记 npm 那条路径）。
+>
+> ```bash
+> npm uninstall -g cloudflare-manager-mcp   # 移除 npm 版
+> cfm install                               # 再装独立版
+> ```
+>
+> `cfm install` 检测到 PATH 里有一个更靠前的 `cfm` 时会给出警告，
+> 并告诉你它指向哪个文件。
+
 ### 4. 接入 MCP
 
 两种 MCP 任选其一，能力对等。
