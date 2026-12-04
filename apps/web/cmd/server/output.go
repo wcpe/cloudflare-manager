@@ -36,8 +36,8 @@ func printUsage(w io.Writer) {
   cloudflare-manager stop   [--port N] [--bind ...]                停止后台服务
   cloudflare-manager status [--port N] [--bind ...]                查看后台状态
   cloudflare-manager autostart <enable|disable|status>             开机自启登记
-  cloudflare-manager install           安装到标准目录并加入用户 PATH
-  cloudflare-manager uninstall         从标准目录移除
+  cloudflare-manager install [--force]  安装到标准目录并加入用户 PATH
+  cloudflare-manager uninstall [--force] 从标准目录移除
   cloudflare-manager serve  [--port N] [--bind ...]                前台启动（日志打终端）
   cloudflare-manager mcp                MCP stdio 服务（stdin/stdout 上收发 JSON-RPC）
   cloudflare-manager accounts           列出本机配置的账户（token 已脱敏）
@@ -76,6 +76,9 @@ func printUsage(w io.Writer) {
   已登记的开机自启就会失效——install 之后路径稳定，不会有这个问题。
   Windows 会自动写入用户 PATH（不需要管理员）；Unix 只做检查并
   提示需要添加的那一行，不擅自改写 shell 配置文件。
+  安装时会记录归属，uninstall 只删自己装的那一个；目标位置若已有
+  无法确认归属的同名文件，install / uninstall 都会中止，确认要
+  覆盖或删除时加 --force。
 
 环境变量：
   CF_WEB_ADDR       HTTP 监听地址（完整 host:port），优先于 CF_PORT/CF_BIND

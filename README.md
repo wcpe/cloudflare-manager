@@ -237,6 +237,19 @@ Unix 上只做检查并提示需要添加的那一行，不擅自改写 shell �
 
 不再需要时执行 `cfm uninstall`，会删除文件并移除 PATH 条目。
 
+`install` 会在安装时记录一份归属信息（文件路径 + 内容摘要），因此
+**不会误伤别人的同名文件**：如果目标位置已经有一个无法确认归属的 `cfm`，
+安装会中止并说明原因，而不是直接覆盖；`uninstall` 同样会先确认那个文件
+确实是自己装的才删除。确认要覆盖或删除时加 `--force`：
+
+```bash
+cfm install --force     # 覆盖无法确认归属的已存在文件
+cfm uninstall --force   # 删除无法确认归属的文件
+```
+
+> Unix 上 `~/.local/bin` 是众多工具共享的目录，`cfm` 这个名字完全可能已被
+> 别的工具占用，所以这道校验不是多余的保护。
+
 > **为什么建议 install 而不是直接双击或放桌面**
 >
 > 直接双击 exe 只会弹出一个控制台窗口，打印帮助后立刻关闭——来得及看清内容的时间都没有。
@@ -355,8 +368,8 @@ CLI（`cfm` 是 `cloudflare-manager-mcp` 的短别名，两者等价）：
 | `cfm autostart enable`         | 登记开机自启，登录时自动 `start`                      |
 | `cfm autostart disable`        | 取消开机自启                                          |
 | `cfm autostart status`         | 查看是否已登记                                        |
-| `cfm install`                  | 安装到标准目录并接入用户 PATH                         |
-| `cfm uninstall`                | 从标准目录移除并清理 PATH                             |
+| `cfm install [--force]`        | 安装到标准目录并接入用户 PATH                         |
+| `cfm uninstall [--force]`      | 从标准目录移除并清理 PATH                             |
 | `cfm mcp`                      | MCP stdio 服务，供本地客户端当子进程启动              |
 | `cfm accounts`                 | 列出本机账户（token 脱敏）                            |
 | `cfm tunnels [account]`        | 实时查询 Tunnel                                       |

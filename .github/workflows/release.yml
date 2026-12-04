@@ -74,6 +74,37 @@ jobs:
           done
           [ "$FAIL" -eq 0 ] && echo "全部平台包版本一致"
 
+      # npm 的可信发布校验 repository.url 与触发仓库是否一致。
+      # 平台包各有独立清单、不继承主包字段，漏写会导致
+      # 「第一个平台包就被注册表拒绝」，且报错信息很不直观，
+      # 所以在这里提前挡住。
+      - name: 校验包的仓库地址
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const want = "git+https://github.com/" + process.env.GITHUB_REPOSITORY + ".git";
+            const dirs = ["apps/mcp"].concat(
+              fs.readdirSync("apps/mcp/platforms").map(
+                (d) => path.join("apps/mcp/platforms", d)
+              )
+            );
+            let fail = 0;
+            for (const dir of dirs) {
+              const file = path.join(dir, "package.json");
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              const url = pkg.repository && pkg.repository.url;
+              if (url !== want) {
+                console.error(
+                  `::error file=${file}::${pkg.name} 的 repository.url 为 ${url || "(缺失)"}，应为 ${want}`
+                );
+                fail = 1;
+              }
+            }
+            if (fail) process.exit(1);
+            console.log(`6 个包的 repository.url 均指向 ${want}`);
+          '
+
   build:
     name: 构建与发布
     needs: validate
@@ -90,6 +121,29 @@ jobs:
           node-version: '22'
           cache: pnpm
           registry-url: 'https://registry.npmjs.org'
+
+      # Node 22 自带的 npm 是 10.9.x，而 OIDC 可信发布
+      # （Trusted Publishing，靠 id-token 换短期凭证）
+      # 要求 npm >= 11.5.1。版本不够时 npm 不认识该流程，
+      # 会直接回退成匿名发布并以 E401/E403 失败。
+      # 因此这里显式升级，并打印版本便于排查。
+      - name: 升级 npm（OIDC 可信发布要求 >= 11.5.1）
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node -e '
+            const min = [11, 5, 1];
+            const cur = require("child_process")
+              .execSync("npm --version").toString().trim().split(".").map(Number);
+            for (let i = 0; i < 3; i++) {
+              if (cur[i] > min[i]) break;
+              if (cur[i] < min[i]) {
+                console.error(`npm ${cur.join(".")} 低于要求的 ${min.join(".")}`);
+                process.exit(1);
+              }
+            }
+            console.log(`npm ${cur.join(".")} 满足 OIDC 发布要求`);
+          '
 
       - uses: actions/setup-go@v5
         with:
@@ -158,16 +212,30 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          # 平台包没有 workspace 依赖，用 npm 也能发；但统一用 pnpm，
+          # 避免将来给平台包加依赖时又踩到 workspace:* 不被转换的坑。
           for dir in apps/mcp/platforms/*/; do
             echo "── 发布 $dir"
-            (cd "$dir" && npm publish --access public)
+            (cd "$dir" && pnpm publish --no-git-checks --access public)
           done
 
       - name: 发布主包
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         working-directory: apps/mcp
-        run: npm publish --access public
+        run: |
+          # 必须用 pnpm publish 而不是 npm publish。
+          #
+          # 主包的 optionalDependencies 写的是 pnpm 的 workspace:* 协议，
+          # 只有 pnpm 会在打包时把它替换成实际版本号。实测结果：
+          #   pnpm pack  -> "0.1.0"（正确）
+          #   npm pack   -> "workspace:*"（无法解析）
+          # 用 npm 发布出去的包会带着无效的 workspace:*，
+          # 用户安装时找不到平台包，CLI 与 MCP 都跑不起来。
+          #
+          # --no-git-checks：CI 里没有完整的 git 工作区状态，
+          # pnpm 默认会因「有未提交改动」而拒绝发布。
+          pnpm publish --no-git-checks --access public
 
       # Release 说明优先取标签注解，没有注解时用提交信息，
       # 让发布页有可读内容而不是空白

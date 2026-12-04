@@ -97,18 +97,102 @@ func TestRunInstallRefusesInTestEnvironment(t *testing.T) {
 	}
 }
 
-// uninstall 在未安装时应如实说明并以 0 退出，而不是报错。
+// uninstall 在测试环境必须拒绝执行。
 //
-// 用 CF_DATA_DIR 指向临时目录，确保检查的是该目录下的 bin/，
-// 不会碰到真实的安装位置。
-func TestRunUninstallWhenNotInstalled(t *testing.T) {
+// 这条不是形式主义：Windows 上安装目录由 LOCALAPPDATA 推导，与测试用的
+// CF_DATA_DIR 无关。若放行，测试会去操作开发机上**真实安装**的 cfm，
+// 在装过本程序的机器上直接把它删掉——属于测试产生持久副作用。
+func TestRunUninstallRefusesInTestEnvironment(t *testing.T) {
 	testEnv(t)
-	code, stdout, _ := runCLI(t, "uninstall")
-	if code != 0 {
-		t.Fatalf("未安装时 uninstall 应返回 0，实际 %d", code)
+	code, stdout, stderr := runCLI(t, "uninstall")
+	if code == 0 {
+		t.Fatal("测试环境中 uninstall 不应成功")
 	}
-	if !strings.Contains(stdout, "未安装") && !strings.Contains(stdout, "无法删除自身") {
-		t.Errorf("应说明未安装：%s", stdout)
+	if !strings.Contains(stderr, "测试环境") {
+		t.Errorf("应说明拒绝了卸载：%s", stderr)
+	}
+	if strings.TrimSpace(stdout) != "" {
+		t.Errorf("拒绝时不应往 stdout 写成功信息：%q", stdout)
+	}
+}
+
+// install / uninstall 的 --force 之外不接受其它参数。
+func TestUninstallRejectsUnknownArgs(t *testing.T) {
+	testEnv(t)
+	code, _, stderr := runCLI(t, "uninstall", "--nope")
+	if code != 2 {
+		t.Fatalf("未知参数应返回用法错误码 2，实际 %d", code)
+	}
+	if !strings.Contains(stderr, "用法") {
+		t.Errorf("stderr 应给出用法：%s", stderr)
+	}
+}
+
+// 归属记录：没有记录时必须判定为「不是我们装的」。
+//
+// 这是防止覆盖/删除其它工具同名文件的核心判据，缺失记录只能保守处理。
+func TestOwnedByUsWithoutRecord(t *testing.T) {
+	dataDir := t.TempDir()
+	target := installTargetPath(dataDir)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("创建目录失败：%v", err)
+	}
+	if err := os.WriteFile(target, []byte("someone-else"), 0o755); err != nil {
+		t.Fatalf("预置目标失败：%v", err)
+	}
+
+	owned, why := ownedByUs(dataDir, target)
+	if owned {
+		t.Error("没有安装记录时不应认定归属")
+	}
+	if why == "" {
+		t.Error("应给出无法确认归属的原因")
+	}
+}
+
+// 归属记录：记录与文件摘要一致才算我们装的。
+func TestOwnedByUsMatchesDigest(t *testing.T) {
+	dataDir := t.TempDir()
+	target := installTargetPath(dataDir)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("创建目录失败：%v", err)
+	}
+	if err := os.WriteFile(target, []byte("our-binary"), 0o755); err != nil {
+		t.Fatalf("预置目标失败：%v", err)
+	}
+	if err := rememberInstall(dataDir, target); err != nil {
+		t.Fatalf("写入安装记录失败：%v", err)
+	}
+
+	if owned, why := ownedByUs(dataDir, target); !owned {
+		t.Errorf("刚登记归属的文件应被认定为我们装的：%s", why)
+	}
+
+	// 文件被别的程序替换后，摘要对不上，归属判定必须转为否
+	if err := os.WriteFile(target, []byte("replaced-by-other"), 0o755); err != nil {
+		t.Fatalf("改写目标失败：%v", err)
+	}
+	if owned, _ := ownedByUs(dataDir, target); owned {
+		t.Error("文件被替换后不应继续认定归属")
+	}
+}
+
+// 归属记录损坏时不能误判为「属于我们」。
+func TestOwnedByUsIgnoresBrokenRecord(t *testing.T) {
+	dataDir := t.TempDir()
+	target := installTargetPath(dataDir)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("创建目录失败：%v", err)
+	}
+	if err := os.WriteFile(target, []byte("whatever"), 0o755); err != nil {
+		t.Fatalf("预置目标失败：%v", err)
+	}
+	if err := os.WriteFile(installRecordPath(dataDir), []byte("{ not json"), 0o644); err != nil {
+		t.Fatalf("写入损坏记录失败：%v", err)
+	}
+
+	if owned, _ := ownedByUs(dataDir, target); owned {
+		t.Error("记录损坏时不应认定归属")
 	}
 }
 

@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "cloudflare-manager-mcp 的 macOS arm64（Apple Silicon）预编译二进制",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wcpe/cloudflare-manager.git",
+    "directory": "apps/mcp/platforms/cloudflare-manager-mcp-darwin-arm64"
+  },
+  "homepage": "https://github.com/wcpe/cloudflare-manager#readme",
+  "bugs": {
+    "url": "https://github.com/wcpe/cloudflare-manager/issues"
+  },
   "os": [
     "darwin"
   ],

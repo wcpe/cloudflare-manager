@@ -2,13 +2,16 @@
 #
 # 用途：PR 阶段想装到真机上验证、或给他人试用，又不希望污染正式版本线。
 #
-# 三个关键约束：
+# 四个关键约束：
 #   1. 只手动触发。快照不该随「合并到 master」自动发生——那会让
 #      npm 上堆满无人使用的版本，且每次都要跑满多平台构建。
 #   2. 发布到 `snapshot` 标签而非 `latest`。这样 `npm i -g cloudflare-manager-mcp`
 #      仍装正式版，尝鲜者必须显式 `@snapshot`。
 #   3. 版本号带时间戳与提交短哈希，保证唯一（npm 不允许重复发布同一版本）
 #      且能从版本号直接定位到源码状态。
+#   4. 构建与发布拆成两个任务。构建任务要执行仓库代码（编译、跑冒烟测试），
+#      因此只给只读权限；只有 publish 任务持有 OIDC 发布身份，且它不执行
+#      仓库里的任何脚本。详见下方 permissions 与 publish 任务的注释。
 name: 快照发布
 
 on:
@@ -29,9 +32,12 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  # 工作流默认最小权限，不在这里授予发布身份。
+  # OIDC 的 id-token: write 只在 publish 任务上单独声明：
+  #   - 构建任务会执行被构建 ref 的代码，绝不能同时持有发布身份；
+  #   - dry_run 时 publish 任务整个不启用，于是没有任何任务能拿到身份，
+  #     而不是「先授予、再跳过发布步骤」。
   contents: read
-  # OIDC 可信发布必需；快照发布同样支持两种认证方式（见 build job）
-  id-token: write
 
 env:
   CGO_ENABLED: '0'
@@ -41,6 +47,8 @@ jobs:
   verify:
     name: 发布前检查
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,10 +76,16 @@ jobs:
         working-directory: apps/web
         run: go test ./...
 
+  # 构建任务：产出「可直接发布」的载荷（已写版本号的清单 + 各平台二进制），
+  # 交给 publish 任务。它全程只有只读权限。
   build:
-    name: 构建与发布快照
+    name: 构建快照产物
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,9 +99,6 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-          # registry-url 让 setup-node 写入 .npmrc 的 registry 配置，
-          # 后续 npm publish 才能识别 NODE_AUTH_TOKEN
-          registry-url: 'https://registry.npmjs.org'
 
       - uses: actions/setup-go@v5
         with:
@@ -122,6 +133,123 @@ jobs:
       - name: 冒烟测试
         run: node apps/mcp/scripts/smoke.mjs
 
+      # 只把发布所需的文件打成一个包：
+      #   1. 已写好版本号的 6 个 package.json（workspace:* 的替换由 pnpm 完成）
+      #   2. 各平台 bin/ 下的二进制
+      # publish 任务解开这个包即可发布，无需安装依赖、无需执行仓库脚本 ——
+      # 后者很关键：否则 publish 任务会在持有发布身份时运行 ref 里的代码。
+      - name: 打包发布载荷
+        run: |
+          tar -czf snapshot-payload.tgz \
+            apps/mcp/package.json \
+            apps/mcp/platforms/*/package.json \
+            apps/mcp/platforms/*/bin
+
+      - name: 上传发布载荷
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-payload-${{ steps.ver.outputs.version }}
+          path: snapshot-payload.tgz
+          retention-days: 14
+
+      - name: 汇总
+        run: |
+          echo "### 快照构建完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 版本：\`${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 制品：\`snapshot-payload-${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "- npm：**未发布**（dry_run），制品可从上方 Artifact 手动下载" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 发布任务：唯一持有发布身份的地方。
+  # 它只做四件事——解包载荷、装依赖、选择认证方式、调用 pnpm publish。
+  # 装依赖与发布都带 --ignore-scripts，因此即便被发布的 ref 含有恶意
+  # postinstall，也不会在发布身份下执行。
+  publish:
+    name: 发布快照到 npm
+    needs: build
+    # dry_run 时整个任务不启用：权限随之不存在，而不是授予后跳过步骤
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # OIDC 可信发布必需（无 NPM_TOKEN 时走这条）
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          # registry-url 让 setup-node 写入 .npmrc 的 registry 配置，
+          # 后续发布才能识别 NODE_AUTH_TOKEN
+          registry-url: 'https://registry.npmjs.org'
+
+      # Node 22 自带 npm 为 10.9.x，而 OIDC 可信发布要求 npm >= 11.5.1。
+      # 版本不够时 npm 不认识该流程，会回退成匿名发布并以 401/403 失败。
+      - name: 升级 npm（OIDC 可信发布要求 >= 11.5.1）
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node -e '
+            const min = [11, 5, 1];
+            const cur = require("child_process")
+              .execSync("npm --version").toString().trim().split(".").map(Number);
+            for (let i = 0; i < 3; i++) {
+              if (cur[i] > min[i]) break;
+              if (cur[i] < min[i]) {
+                console.error(`npm ${cur.join(".")} 低于要求的 ${min.join(".")}`);
+                process.exit(1);
+              }
+            }
+            console.log(`npm ${cur.join(".")} 满足 OIDC 发布要求`);
+          '
+
+      - name: 下载发布载荷
+        uses: actions/download-artifact@v4
+        with:
+          name: snapshot-payload-${{ needs.build.outputs.version }}
+
+      - name: 解包发布载荷
+        run: |
+          tar -xzf snapshot-payload.tgz
+          # 确认版本号确实被写进去了，避免发出去的包版本对不上
+          node -e '
+            const want = process.argv[1];
+            const fs = require("node:fs");
+            const files = ["apps/mcp/package.json"].concat(
+              fs.readdirSync("apps/mcp/platforms").map(
+                (d) => `apps/mcp/platforms/${d}/package.json`
+              )
+            );
+            for (const f of files) {
+              const v = JSON.parse(fs.readFileSync(f, "utf8")).version;
+              if (v !== want) {
+                console.error(`${f} 版本为 ${v}，期望 ${want}`);
+                process.exit(1);
+              }
+            }
+            console.log(`6 个包版本一致：${want}`);
+          ' "${{ needs.build.outputs.version }}"
+
+      # 必须装一次依赖：pnpm 解析 workspace:* 靠的是 node_modules 里的
+      # workspace 链接，而不是同级目录的 package.json。实测没装时
+      # pnpm publish 会以 ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL 失败，
+      # 发出去的依赖也就无法被替换成实际版本号。
+      #
+      # --ignore-scripts 是关键：本任务持有发布身份，而 lockfile 与清单来自
+      # 被构建的 ref，装依赖时绝不能让其中的 postinstall 之类的脚本跑起来。
+      # --frozen-lockfile 保证装的正是 lockfile 记录的内容，不因清单改动而漂移。
+      - name: 安装依赖（不执行任何包脚本）
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
       # ── 发布认证：与 release.yml 同一套自适应逻辑 ────────
       # 有 NPM_TOKEN 就用 token（引导期），否则走 OIDC 可信发布。
       - name: 判断发布认证方式
@@ -139,42 +267,30 @@ jobs:
 
       # OIDC 模式要清掉残留的认证配置，否则 npm 会优先用失效的 token
       - name: 清理 npm 认证配置（OIDC 模式）
-        if: ${{ !inputs.dry_run && steps.auth.outputs.mode == 'oidc' }}
+        if: steps.auth.outputs.mode == 'oidc'
         run: rm -f "$HOME/.npmrc" .npmrc
 
       # 平台包必须先发：主包依赖它们，顺序反了会因「找不到匹配版本」失败
       - name: 发布平台包到 snapshot 标签
-        if: ${{ !inputs.dry_run }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for dir in apps/mcp/platforms/*/; do
             echo "── 发布 $dir"
-            (cd "$dir" && npm publish --access public --tag snapshot)
+            (cd "$dir" && pnpm publish --no-git-checks --ignore-scripts --access public --tag snapshot)
           done
 
       - name: 发布主包到 snapshot 标签
-        if: ${{ !inputs.dry_run }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         working-directory: apps/mcp
-        run: npm publish --access public --tag snapshot
-
-      # 即使不发布 npm，也上传二进制供手动下载验证
-      - name: 上传二进制制品
-        uses: actions/upload-artifact@v4
-        with:
-          name: snapshot-binaries-${{ steps.ver.outputs.version }}
-          path: apps/mcp/platforms/*/bin/cloudflare-manager*
-          retention-days: 14
+        # 同 release.yml：主包必须用 pnpm publish，
+        # 否则 workspace:* 不会被替换成实际版本号。
+        run: pnpm publish --no-git-checks --ignore-scripts --access public --tag snapshot
 
       - name: 汇总
         run: |
           echo "### 快照发布完成" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- 版本：\`${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            echo "- npm：**未发布**（dry_run）" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- 安装：\`npm i -g cloudflare-manager-mcp@${{ steps.ver.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "- 版本：\`${{ needs.build.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 安装：\`npm i -g cloudflare-manager-mcp@${{ needs.build.outputs.version }}\`" >> "$GITHUB_STEP_SUMMARY"

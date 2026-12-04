@@ -49,24 +49,41 @@ func installDataDir() (string, error) {
 // 装了很多工具的机器上会直接损坏 PATH。这里通过 .NET 的
 // GetEnvironmentVariable/SetEnvironmentVariable 读写 User 作用域，
 // 能正确处理长度，也避免了手工拼注册表字符串的转义问题。
+//
+// 另一个坑：用户 PATH 里经常有 %JAVA_HOME%\bin 这类引用，
+// 注册表类型是 REG_EXPAND_SZ。[Environment]::GetEnvironmentVariable
+// 返回的是**已展开**的值，若把它整体写回，那些引用就被固化成当时的
+// 绝对路径，之后改 JAVA_HOME 再也不生效。所以这里直接读注册表原始
+// 内容（DoNotExpandEnvironmentNames），并沿用原有的值类型写回。
 func ensureInPath(dir string) (bool, error) {
 	if inPath(dir) {
 		return false, nil
 	}
 
-	// 先读用户级 PATH（不含系统级），追加后再写回。
 	// 用 -notlike 再判一次：inPath 判断的是本进程已加载的 PATH，
 	// 而用户可能刚在别的窗口改过注册表，以注册表为准更准确。
+	// 判重时同时比较原始条目与其展开结果，避免 %LOCALAPPDATA%\...\bin
+	// 这种写法被当成「不在 PATH 里」而重复追加。
 	script := fmt.Sprintf(`
 $dir = %s
-$cur = [Environment]::GetEnvironmentVariable('Path','User')
-if ($null -eq $cur) { $cur = '' }
-$parts = $cur -split ';' | Where-Object { $_ -ne '' }
-if ($parts -contains $dir) { Write-Output 'already'; exit 0 }
-$new = if ($cur.TrimEnd(';') -eq '') { $dir } else { $cur.TrimEnd(';') + ';' + $dir }
-[Environment]::SetEnvironmentVariable('Path', $new, 'User')
+$item = Get-Item 'HKCU:\Environment'
+$raw = $null
+$kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+if ($item.GetValueNames() -contains 'Path') {
+  $raw = $item.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  $kind = $item.GetValueKind('Path')
+}
+if ($null -eq $raw) { $raw = '' }
+$parts = @($raw -split ';' | Where-Object { $_ -ne '' })
+foreach ($p in $parts) {
+  if ($p -ieq $dir) { Write-Output 'already'; exit 0 }
+  if ([Environment]::ExpandEnvironmentVariables($p) -ieq $dir) { Write-Output 'already'; exit 0 }
+}
+$new = if ($parts.Count -eq 0) { $dir } else { ($parts -join ';') + ';' + $dir }
+[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Environment', 'Path', $new, $kind)
+%s
 Write-Output 'added'
-`, psQuote(dir))
+`, psQuote(dir), psBroadcastEnvChange())
 
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	hideWindow(cmd)
@@ -78,17 +95,28 @@ Write-Output 'added'
 }
 
 // removeFromPath 从当前用户的 PATH 移除 dir，返回是否发生了改变。
+//
+// 与 ensureInPath 同样的理由：读未展开的原始值、按原类型写回，
+// 只摘掉目标条目，其它带环境变量引用的条目原样保留。
 func removeFromPath(dir string) (bool, error) {
 	script := fmt.Sprintf(`
 $dir = %s
-$cur = [Environment]::GetEnvironmentVariable('Path','User')
-if ($null -eq $cur) { Write-Output 'absent'; exit 0 }
-$parts = $cur -split ';' | Where-Object { $_ -ne '' }
-if (-not ($parts -contains $dir)) { Write-Output 'absent'; exit 0 }
-$new = ($parts | Where-Object { $_ -ne $dir }) -join ';'
-[Environment]::SetEnvironmentVariable('Path', $new, 'User')
+$item = Get-Item 'HKCU:\Environment'
+if (-not ($item.GetValueNames() -contains 'Path')) { Write-Output 'absent'; exit 0 }
+$raw = $item.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+$kind = $item.GetValueKind('Path')
+if ($null -eq $raw) { Write-Output 'absent'; exit 0 }
+$parts = @($raw -split ';' | Where-Object { $_ -ne '' })
+$keep = @($parts | Where-Object {
+  -not ($_ -ieq $dir) -and
+  -not ([Environment]::ExpandEnvironmentVariables($_) -ieq $dir)
+})
+if ($keep.Count -eq $parts.Count) { Write-Output 'absent'; exit 0 }
+$new = $keep -join ';'
+[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Environment', 'Path', $new, $kind)
+%s
 Write-Output 'removed'
-`, psQuote(dir))
+`, psQuote(dir), psBroadcastEnvChange())
 
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	hideWindow(cmd)
@@ -97,6 +125,28 @@ Write-Output 'removed'
 		return false, fmt.Errorf("%v（%s）", err, strings.TrimSpace(string(out)))
 	}
 	return strings.Contains(string(out), "removed"), nil
+}
+
+// psBroadcastEnvChange 返回一段 PowerShell：广播 WM_SETTINGCHANGE。
+//
+// 写完注册表并不会让已运行的程序（包括资源管理器）重新读取环境变量，
+// 结果就是「明明改了 PATH，新开的终端里还是找不到命令」。
+// 广播这条消息让系统通知各窗口环境变了，新启动的进程才能拿到新值。
+//
+// 广播失败不影响 PATH 本身已经写好，因此只静默忽略：
+// 用户重开终端（甚至重新登录）后依然能用。
+func psBroadcastEnvChange() string {
+	return `
+try {
+  Add-Type -Namespace CfmInstall -Name Native -MemberDefinition @'
+[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+'@
+  $result = [UIntPtr]::Zero
+  [void][CfmInstall.Native]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+} catch {
+  # 广播失败忽略：PATH 已写入，重开终端即可生效
+}`
 }
 
 // inPath 判断目录是否已在当前进程的 PATH 中。
@@ -118,7 +168,7 @@ func inPath(dir string) bool {
 
 // psQuote 把字符串包成 PowerShell 单引号字面量。
 //
-// 单引号内是字面量，唯一的转义是把 ' 写成 ''；
+// 单引号内是字面量，唯一的转义是把 ' 写成 '' ；
 // 这比双引号安全——双引号里 $ 与反引号会被解释。
 func psQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"

@@ -12,12 +12,16 @@
 // 设计约束：
 //   - 只改**用户级** PATH，绝不碰系统级——后者需要管理员权限，
 //     且会影响机器上所有用户。
-//   - 不覆盖已存在的其它程序：目标目录由我们自己创建，文件名固定为 cfm，
-//     不往 /usr/local/bin 这类公共目录塞东西。
+//   - 不覆盖已存在的其它程序：安装目录虽由我们自己创建，但 Unix 上是
+//     ~/.local/bin 这种被众多工具共享的目录，cfm 这个名字完全可能已被
+//     别的工具占用。因此安装前校验归属（见 installRecord），认不出来就
+//     拒绝覆盖，必须由用户显式加 --force。
 //   - 幂等：重复 install 覆盖自身（即升级），不报错。
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -45,11 +49,112 @@ func installTargetPath(dataDir string) string {
 	return filepath.Join(dataDir, installDirName, installedBinaryName())
 }
 
+// installRecordName 是安装归属记录的文件名，与 bin/ 同级存放。
+const installRecordName = "install.json"
+
+// installRecord 记录「那个目标文件是本程序装的」。
+//
+// 只记一个路径不够：目标位置可能先被别的工具占用，也可能在我们装好之后
+// 被别人替换掉。因此额外记录安装时那个文件的 SHA256——只有摘要与磁盘上
+// 的现文件一致，才认为它仍然属于我们，才允许覆盖或删除。
+type installRecord struct {
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
+	Version string `json:"version"`
+}
+
+// installRecordPath 返回归属记录文件的路径。
+func installRecordPath(dataDir string) string {
+	return filepath.Join(dataDir, installRecordName)
+}
+
+// fileSHA256 计算文件内容的摘要。
+func fileSHA256(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("读取文件失败：%w", err)
+	}
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("%x", sum), nil
+}
+
+// readInstallRecord 读取归属记录；不存在或内容损坏时返回 nil。
+//
+// 记录损坏一律当作「无法确认归属」处理，让调用方走「拒绝操作」的分支，
+// 而不是因为读不出来就当作可以随便覆盖。
+func readInstallRecord(dataDir string) *installRecord {
+	data, err := os.ReadFile(installRecordPath(dataDir))
+	if err != nil {
+		return nil
+	}
+	var rec installRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return nil
+	}
+	return &rec
+}
+
+// writeInstallRecord 写入归属记录。
+func writeInstallRecord(dataDir string, rec installRecord) error {
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化安装记录失败：%w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(installRecordPath(dataDir), data, 0o644); err != nil {
+		return fmt.Errorf("写入安装记录失败：%w", err)
+	}
+	return nil
+}
+
+// rememberInstall 为刚装好的文件登记归属。
+func rememberInstall(dataDir, target string) error {
+	sum, err := fileSHA256(target)
+	if err != nil {
+		return err
+	}
+	return writeInstallRecord(dataDir, installRecord{
+		Path:    target,
+		SHA256:  sum,
+		Version: version,
+	})
+}
+
+// ownedByUs 判断 target 是否确实由本程序安装。
+//
+// 返回的第二个值说明判断依据，用于在拒绝时告诉用户「为什么认不出来」。
+func ownedByUs(dataDir, target string) (bool, string) {
+	rec := readInstallRecord(dataDir)
+	if rec == nil {
+		return false, "没有找到本程序的安装记录"
+	}
+	if !samePath(rec.Path, target) {
+		return false, fmt.Sprintf("安装记录指向的是 %s", rec.Path)
+	}
+	sum, err := fileSHA256(target)
+	if err != nil {
+		return false, fmt.Sprintf("无法读取目标文件：%v", err)
+	}
+	if sum != rec.SHA256 {
+		return false, "目标文件内容与安装记录不一致（可能已被其它程序替换）"
+	}
+	return true, "与安装记录一致"
+}
+
 // runInstall 实现 `cfm install`。
 func runInstall(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		fmt.Fprintf(stderr, "用法：cloudflare-manager install\n")
-		return 2
+	// --force 是覆盖已存在目标的唯一途径：默认必须能确认归属才动手，
+	// 免得把别的工具放在同名位置的程序直接顶掉。
+	force := false
+	for _, arg := range args {
+		switch arg {
+		case "--force", "-f":
+			force = true
+		default:
+			fmt.Fprintf(stderr, "用法：cloudflare-manager install [--force]\n")
+			fmt.Fprintf(stderr, "  --force  覆盖已存在且无法确认归属的目标文件\n")
+			return 2
+		}
 	}
 
 	src, err := os.Executable()
@@ -65,7 +170,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	target, err := performInstall(src)
+	target, err := performInstall(src, force)
 	if err != nil {
 		fmt.Fprintf(stderr, "安装失败：%v\n", err)
 		return 1
@@ -94,7 +199,10 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 }
 
 // performInstall 把 src 复制到标准目录，返回目标路径。
-func performInstall(src string) (string, error) {
+//
+// force 为 false 时，只有能确认目标文件由本程序安装才允许覆盖——
+// 安装目录是与其他工具共享的，同名文件不一定属于我们。
+func performInstall(src string, force bool) (string, error) {
 	dataDir, err := installDataDir()
 	if err != nil {
 		return "", err
@@ -108,10 +216,33 @@ func performInstall(src string) (string, error) {
 
 	// 从同一路径启动再装到同一路径时无需复制（用户重复执行 install）
 	if samePath(src, target) {
+		// 仍补写归属记录：早于本功能安装的旧版本没有记录，
+		// 补上之后 uninstall 才能识别出这个文件属于我们。
+		if err := rememberInstall(dataDir, target); err != nil {
+			return "", err
+		}
 		return target, nil
 	}
 
+	// 目标已存在时要先确认归属，否则可能顶掉别的工具的同名程序
+	if _, statErr := os.Stat(target); statErr == nil {
+		owned, why := ownedByUs(dataDir, target)
+		if !owned && !force {
+			return "", fmt.Errorf(
+				"目标位置已存在文件，且无法确认它由本程序安装：%s\n原因：%s\n"+
+					"为免覆盖其它工具，安装已中止。确认可以覆盖请加 --force 重试",
+				target, why)
+		}
+		if !owned && force {
+			// 用户已明确要求覆盖，如实记录这一点便于事后追溯
+			fmt.Fprintf(os.Stderr, "警告：将覆盖无法确认归属的已存在文件：%s\n", target)
+		}
+	}
+
 	if err := copyExecutable(src, target); err != nil {
+		return "", err
+	}
+	if err := rememberInstall(dataDir, target); err != nil {
 		return "", err
 	}
 	return target, nil
@@ -166,14 +297,30 @@ func copyExecutable(src, dst string) error {
 
 // runUninstall 实现 `cfm uninstall`。
 func runUninstall(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		fmt.Fprintf(stderr, "用法：cloudflare-manager uninstall\n")
-		return 2
+	force := false
+	for _, arg := range args {
+		switch arg {
+		case "--force", "-f":
+			force = true
+		default:
+			fmt.Fprintf(stderr, "用法：cloudflare-manager uninstall [--force]\n")
+			fmt.Fprintf(stderr, "  --force  删除无法确认归属的目标文件\n")
+			return 2
+		}
 	}
 
 	dataDir, err := installDataDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
+
+	// 测试环境一律拒绝：install 已经把「测试不产生持久副作用」作为原则，
+	// uninstall 同样不能例外。Windows 上目标目录由 LOCALAPPDATA 推导，
+	// 与测试用的 CF_DATA_DIR 无关，真跑下去会删掉开发机上真正安装的 cfm。
+	self, _ := os.Executable()
+	if isTestBinary(self) {
+		fmt.Fprintf(stderr, "当前运行在测试环境中，拒绝执行卸载\n")
 		return 1
 	}
 
@@ -183,20 +330,34 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	// 自删的坑：Windows 上正在运行的 exe 无法删除。
-	// 因此从标准目录运行时，先提示用户改从别处执行，
-	// 或直接允许失败并说明原因，而不是静默当作成功。
-	self, _ := os.Executable()
-	if samePath(self, target) {
+	// 自删的坑只在 Windows 上存在：正在运行的 exe 无法删除。
+	// Unix 允许删除正在运行的文件（体现在进程退出前仍然有效），
+	// 因此在 Unix 上不应该拦住用户——否则从安装目录执行 uninstall
+	// 会永远失败，还得让用户去找原始下载文件。
+	if isWindows() && samePath(self, target) {
 		fmt.Fprintf(stderr, "当前正运行安装目录中的程序，无法删除自身。\n")
 		fmt.Fprintf(stderr, "请改用原始下载的文件执行：cloudflare-manager uninstall\n")
 		return 1
+	}
+
+	// 删除前确认归属：安装目录与其他工具共享，同名文件可能是别人的
+	owned, why := ownedByUs(dataDir, target)
+	if !owned && !force {
+		fmt.Fprintf(stderr, "目标文件无法确认由本程序安装：%s\n", target)
+		fmt.Fprintf(stderr, "原因：%s\n", why)
+		fmt.Fprintf(stderr, "为免误删其它工具，卸载已中止。确认要删除请加 --force 重试\n")
+		return 1
+	}
+	if !owned && force {
+		fmt.Fprintf(stderr, "警告：将删除无法确认归属的文件：%s\n", target)
 	}
 
 	if err := os.Remove(target); err != nil {
 		fmt.Fprintf(stderr, "删除失败：%v\n", err)
 		return 1
 	}
+	// 记录一并清掉，避免下次安装时误判
+	_ = os.Remove(installRecordPath(dataDir))
 	fmt.Fprintf(stdout, "已删除：%s\n", target)
 
 	removed, pathErr := removeFromPath(filepath.Dir(target))
