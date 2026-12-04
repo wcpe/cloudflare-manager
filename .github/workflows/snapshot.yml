@@ -134,10 +134,11 @@ jobs:
         run: node apps/mcp/scripts/smoke.mjs
 
       # 只把发布所需的文件打成一个包：
-      #   1. 已写好版本号的 6 个 package.json（workspace:* 的替换由 pnpm 完成）
+      #   1. 已写好版本号的 6 个 package.json
       #   2. 各平台 bin/ 下的二进制
-      # publish 任务解开这个包即可发布，无需安装依赖、无需执行仓库脚本 ——
-      # 后者很关键：否则 publish 任务会在持有发布身份时运行 ref 里的代码。
+      # publish 任务据此直接发布，不必再跑构建脚本，也不必依赖 build 任务的
+      # 工作目录。注意 publish 仍要装一次依赖——pnpm 解析 workspace:* 依赖
+      # 的是 node_modules 里的 workspace 链接，不是同级 package.json。
       - name: 打包发布载荷
         run: |
           tar -czf snapshot-payload.tgz \
