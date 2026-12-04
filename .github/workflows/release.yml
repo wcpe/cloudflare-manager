@@ -54,6 +54,33 @@ jobs:
           echo "::error::标签 $GITHUB_REF_NAME 指向的提交 $GITHUB_SHA 不在 $BASE_REF 上。正式发布只接受已合并进 $BASE_REF 的提交，请先把改动合入 $BASE_REF 再在合并后的提交上打标签。"
           exit 1
 
+      # 上游检查还不够：GitHub 执行的是「标签提交里的工作流文件」，
+      # 而不是默认分支上的版本。能推标签的人可以改掉上面那段校验，
+      # 让它在自己的标签里「总是通过」。
+      #
+      # 因此这里再核对本工作流自身的内容：必须与默认分支上的版本逐字节
+      # 相同。改过工作流就想发布，就必须先把改动合进默认分支。
+      #
+      # 真正不可绕过的边界是 environment 的人工审批（见 publish 任务），
+      # 本检查的意义是让「偷偷改工作流」这条路在日志里留下明确记录并失败。
+      - name: 校验工作流自身与默认分支一致
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          WORKFLOW=".github/workflows/release.yml"
+          if ! git cat-file -e "origin/$BASE_REF:$WORKFLOW" 2>/dev/null; then
+            echo "::error::$BASE_REF 上没有 $WORKFLOW，无法确认本工作流来自受信任的版本。请先把发布工作流合入 $BASE_REF。"
+            exit 1
+          fi
+          git show "origin/$BASE_REF:$WORKFLOW" > /tmp/release-from-base.yml
+          if cmp -s "$WORKFLOW" /tmp/release-from-base.yml; then
+            echo "工作流文件与 origin/$BASE_REF 上的版本一致"
+            exit 0
+          fi
+          echo "::error::本工作流文件与 $BASE_REF 上的版本不一致。发布工作流只能从 $BASE_REF 上的版本执行——请先把工作流改动合入 $BASE_REF，再在合并后的提交上打标签。"
+          diff -u /tmp/release-from-base.yml "$WORKFLOW" || true
+          exit 1
+
       - name: 校验标签与 package.json 版本
         id: check
         run: |
@@ -137,6 +164,17 @@ jobs:
     name: 构建与发布
     needs: validate
     runs-on: ubuntu-latest
+    # 环境（Environment）是这里唯一不可绕过的边界。
+    #
+    # 标签触发时，GitHub 执行的是标签提交里的工作流文件，因此「检查工作流
+    # 自身没被改过」只是留痕，不是权限边界。真正起作用的是 environment：
+    #   1. 它可以在仓库设置里要求人工审批（Required reviewers）；
+    #   2. environment secret 与环境级 OIDC 只在获批后才下发。
+    # 因此即使有人推了一个改过工作流的标签，没有审批也拿不到发布凭据。
+    #
+    # 仓库侧需要做一次性配置（见 .github/CICD.md）：创建名为 release 的
+    # environment，并勾选 Required reviewers。
+    environment: release
     steps:
       - uses: actions/checkout@v4
 

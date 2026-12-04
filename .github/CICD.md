@@ -240,6 +240,43 @@ tgz 完全一致时才跳过；内容不同则直接报错，不会覆盖任何�
 `v*` 标签的人都能绕过评审发布。因此 `validate` 任务会 `git
 merge-base --is-ancestor`，确认标签提交已在默认分支上，否则中止。
 
+## 发布权限的真正边界：`release` environment
+
+上面那条祖先检查有个无法回避的前提需要说清：**标签触发时，GitHub 执行的是
+标签提交里的工作流文件，不是默认分支上的版本。** 所以能推标签的人理论上可以
+改掉 `validate` 里的检查，让它「总是通过」。`validate` 里另加的
+「工作流文件须与默认分支逐字节一致」只是让这条路在日志里留下明确记录并失败，
+它依然是被同一份文件执行的，不能当作权限边界。
+
+真正的边界是 environment：
+
+```bash
+# 一次性配置（需要仓库管理员）
+# Settings → Environments → New environment → 名称填 release
+#   ✓ Required reviewers → 选上自己
+#   ✓ Prevent self-review 视需要
+```
+
+`build` 任务声明了 `environment: release`，因此：
+
+- 未经审批，该任务不会启动，`id-token` 与 `NPM_TOKEN` 都不会下发；
+- 即便有人推了改过工作流的标签，也拿不到发布凭据。
+
+> ⚠️ **必须手工创建并配好审批，否则这道边界等于不存在。**
+>
+> 若 `release` environment 尚未创建，GitHub 会在首次运行时**自动创建**
+> 一个**没有任何审批规则**的同名 environment，工作流照常往下跑。
+> 也就是说：`environment:` 这一行本身不构成边界，边界来自审批规则。
+>
+> 因此首次配置时请按上面的步骤建好 `release` 并勾选 Required reviewers。
+> 可以这样确认已生效：
+>
+> ```bash
+> gh api repos/wcpe/cloudflare-manager/environments \
+>   --jq '.environments[] | {name, rules: [.protection_rules[].type]}'
+> # 期望看到 name=release 且 rules 里含 required_reviewers
+> ```
+
 ## 发布包顺序
 
 npm 的 `optionalDependencies` 按精确版本解析，因此必须**先发平台包、后发主包**。
