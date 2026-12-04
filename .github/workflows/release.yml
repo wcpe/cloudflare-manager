@@ -54,32 +54,33 @@ jobs:
           echo "::error::标签 $GITHUB_REF_NAME 指向的提交 $GITHUB_SHA 不在 $BASE_REF 上。正式发布只接受已合并进 $BASE_REF 的提交，请先把改动合入 $BASE_REF 再在合并后的提交上打标签。"
           exit 1
 
-      # 上游检查还不够：GitHub 执行的是「标签提交里的工作流文件」，
-      # 而不是默认分支上的版本。能推标签的人可以改掉上面那段校验，
-      # 让它在自己的标签里「总是通过」。
+      # GitHub 执行的是「标签提交里的工作流文件」，而不是默认分支上的版本，
+      # 所以上面那段检查可以被能推标签的人改掉——它只是版本一致性校验，
+      # 不构成权限边界。真正的边界是 release environment 的人工审批
+      # （见 build 任务）：未经审批，OIDC 与 NPM_TOKEN 都不会下发。
       #
-      # 因此这里再核对本工作流自身的内容：必须与默认分支上的版本逐字节
-      # 相同。改过工作流就想发布，就必须先把改动合进默认分支。
+      # 这里不强制「工作流必须与默认分支最新版逐字节相同」：那会让
+      # 「给已合并的旧提交补打标签」变得不可能——只要默认分支后来改过
+      # 发布工作流，原提交就再也发不出去，而它当初是通过评审的。
       #
-      # 真正不可绕过的边界是 environment 的人工审批（见 publish 任务），
-      # 本检查的意义是让「偷偷改工作流」这条路在日志里留下明确记录并失败。
-      - name: 校验工作流自身与默认分支一致
-        env:
-          BASE_REF: ${{ github.event.repository.default_branch }}
+      # 改为记录审计信息：把本工作流文件的摘要与标签提交打进日志与
+      # 步骤摘要，审批人据此核对「即将发布的到底是哪份工作流」。
+      - name: 记录工作流来源（供环境审批核对）
         run: |
           WORKFLOW=".github/workflows/release.yml"
-          if ! git cat-file -e "origin/$BASE_REF:$WORKFLOW" 2>/dev/null; then
-            echo "::error::$BASE_REF 上没有 $WORKFLOW，无法确认本工作流来自受信任的版本。请先把发布工作流合入 $BASE_REF。"
-            exit 1
-          fi
-          git show "origin/$BASE_REF:$WORKFLOW" > /tmp/release-from-base.yml
-          if cmp -s "$WORKFLOW" /tmp/release-from-base.yml; then
-            echo "工作流文件与 origin/$BASE_REF 上的版本一致"
-            exit 0
-          fi
-          echo "::error::本工作流文件与 $BASE_REF 上的版本不一致。发布工作流只能从 $BASE_REF 上的版本执行——请先把工作流改动合入 $BASE_REF，再在合并后的提交上打标签。"
-          diff -u /tmp/release-from-base.yml "$WORKFLOW" || true
-          exit 1
+          SHA=$(sha256sum "$WORKFLOW" | cut -d' ' -f1)
+          echo "触发标签：$GITHUB_REF_NAME"
+          echo "标签提交：$GITHUB_SHA"
+          echo "release.yml 的 SHA256：$SHA"
+          {
+            echo "### 正式发布待审批"
+            echo ""
+            echo "- 标签：\`$GITHUB_REF_NAME\`"
+            echo "- 提交：\`$GITHUB_SHA\`"
+            echo "- 工作流文件 SHA256：\`$SHA\`"
+            echo ""
+            echo "请确认该提交已通过评审；审批通过后才会下发发布凭据。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 校验标签与 package.json 版本
         id: check
