@@ -176,7 +176,7 @@ func inPath(dir string) bool {
 
 // psQuote 把字符串包成 PowerShell 单引号字面量。
 //
-// 单引号内是字面量，唯一的转义是把 ' 写成 '' ；
+// 单引号内是字面量，唯一的转义是把 ' 写成 ” ；
 // 这比双引号安全——双引号里 $ 与反引号会被解释。
 func psQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"

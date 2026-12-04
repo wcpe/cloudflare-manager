@@ -68,6 +68,7 @@ type installRecord struct {
 func installRecordPath(stateDir string) string {
 	return filepath.Join(stateDir, installRecordName)
 }
+
 // fileSHA256 计算文件内容的摘要。
 func fileSHA256(path string) (string, error) {
 	data, err := os.ReadFile(path)
@@ -155,6 +156,7 @@ func ownedByUs(stateDir, target string) (bool, string) {
 	}
 	return true, "与安装记录一致"
 }
+
 // runInstall 实现 `cfm install`。
 func runInstall(args []string, stdout, stderr io.Writer) int {
 	// --force 是覆盖已存在目标的唯一途径：默认必须能确认归属才动手，
@@ -276,7 +278,7 @@ func performInstall(src string, force bool) (string, error) {
 		return "", err
 	}
 	return target, nil
-	}
+}
 
 // copyExecutable 复制可执行文件并赋予执行权限。
 //
