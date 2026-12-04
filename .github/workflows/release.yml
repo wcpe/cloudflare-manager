@@ -15,11 +15,13 @@ on:
       - 'v*'
 
 permissions:
-  # 需要写权限创建 Release
-  contents: write
-  # OIDC 可信发布必需：允许 Actions 为该 job 签发身份令牌，
-  # npm CLI 用它换取短期发布凭据。缺了这行会报 ENEEDAUTH。
-  id-token: write
+  # 工作流级只给最小权限。
+  #
+  # 发布身份（id-token 与 contents: write）不下放到这一层：标签触发时
+  # 执行的 YAML 来自标签提交本身，workflow 级权限会让「任何能推标签的人」
+  # 顺手拿到发布凭据。改为只在需要它的 job 上单独声明（见 build 任务），
+  # 而那个 job 同时绑定了需要人工审批的 release environment。
+  contents: read
 
 env:
   CGO_ENABLED: '0'
@@ -165,10 +167,22 @@ jobs:
     name: 构建与发布
     needs: validate
     runs-on: ubuntu-latest
+    # 发布身份只在这个 job 上声明，且它绑定了需要人工审批的 environment。
+    #
+    # 这解决了「标签提交里的工作流文件由推标签者控制」的问题：
+    # 无论对方怎么改写 YAML，id-token 与 contents: write 都要先过审批才下发，
+    # 而审批人看到的是本次发布的标签、提交与工作流摘要。
+    permissions:
+      # 创建 GitHub Release 需要写权限
+      contents: write
+      # OIDC 可信发布必需：允许 Actions 为该 job 签发身份令牌，
+      # npm CLI 用它换取短期发布凭据。缺了会报 ENEEDAUTH。
+      id-token: write
     # 环境（Environment）是这里唯一不可绕过的边界。
     #
-    # 标签触发时，GitHub 执行的是标签提交里的工作流文件，因此「检查工作流
-    # 自身没被改过」只是留痕，不是权限边界。真正起作用的是 environment：
+    # 标签触发时，GitHub 执行的是标签提交里的工作流文件，因此
+    # 「检查工作流自身没被改过」只是留痕，不是权限边界。真正起作用的是
+    # environment：
     #   1. 它可以在仓库设置里要求人工审批（Required reviewers）；
     #   2. environment secret 与环境级 OIDC 只在获批后才下发。
     # 因此即使有人推了一个改过工作流的标签，没有审批也拿不到发布凭据。
