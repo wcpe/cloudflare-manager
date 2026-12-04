@@ -57,7 +57,7 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref || github.sha }}
 
@@ -69,16 +69,16 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "本次快照基于提交：$SHA"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: 10.34.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: pnpm
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: apps/web/go.mod
           cache-dependency-path: apps/web/go.sum
@@ -103,21 +103,21 @@ jobs:
       version: ${{ steps.ver.outputs.version }}
       artifact: ${{ steps.ver.outputs.artifact }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # 用 verify 固定的 SHA，而不是分支名：分支可能已经前进
           ref: ${{ needs.verify.outputs.sha }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: 10.34.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: pnpm
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: apps/web/go.mod
           cache-dependency-path: apps/web/go.sum
@@ -251,7 +251,7 @@ jobs:
       # OIDC 可信发布必需（无 NPM_TOKEN 时走这条）
       id-token: write
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           # registry-url 让 setup-node 写入 .npmrc 的 registry 配置，

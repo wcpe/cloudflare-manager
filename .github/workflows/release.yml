@@ -37,7 +37,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       dist_tag: ${{ steps.check.outputs.dist_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # 需要完整历史与分支信息来判断标签提交是否已在默认分支上
           fetch-depth: 0
@@ -191,13 +191,13 @@ jobs:
     # environment，并勾选 Required reviewers。
     environment: release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: 10.34.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: pnpm
@@ -226,7 +226,7 @@ jobs:
             console.log(`npm ${cur.join(".")} 满足 OIDC 发布要求`);
           '
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: apps/web/go.mod
           cache-dependency-path: apps/web/go.sum

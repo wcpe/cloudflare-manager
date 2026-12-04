@@ -360,12 +360,10 @@ export function AccountList({
       onDelete={() => onDelete(account)}
       onRefresh={() => onRefreshAccount?.(account)}
       onOpenAccounts={onOpenAccounts}
-      onMoveToGroup={(groupId) => handleDropAccount(account.name, groupId)}
       onDropAccount={handleDropAccount}
       onDropOnAccount={handleDropOnAccount}
       dropTargetName={dropTargetName}
       setDropTargetName={setDropTargetName}
-      groups={groups}
       draggable
     />
   )
@@ -534,12 +532,10 @@ function AccountCard({
   onDelete,
   onRefresh,
   onOpenAccounts,
-  onMoveToGroup,
   onDropAccount,
   onDropOnAccount,
   dropTargetName,
   setDropTargetName,
-  groups = [],
   draggable = false,
 }) {
   const email = summary?.email || ''
